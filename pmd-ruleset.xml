@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ruleset name="Custom Best Practices"
+         xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0
+                             https://pmd.sourceforge.net/ruleset_2_0_0.xsd">
+
+    <description>Custom ruleset for pinkypromise-maven-plugin.</description>
+
+    <rule ref="category/java/bestpractices.xml">
+        <exclude name="GuardLogStatement"/>
+    </rule>
+
+    <rule ref="category/java/codestyle.xml/LocalVariableCouldBeFinal"/>
+    <rule ref="category/java/codestyle.xml/MethodArgumentCouldBeFinal"/>
+
+    <!-- Flags toLowerCase()/toUpperCase() without an explicit Locale (e.g. "TITLE".toLowerCase() is "tıtle" under tr_TR). -->
+    <rule ref="category/java/errorprone.xml/UseLocaleWithCaseConversions">
+        <priority>2</priority>
+    </rule>
+
+    <!-- Flags String.format calls without an explicit Locale. -->
+    <rule name="UseLocaleWithStringFormat"
+          language="java"
+          message="String.format() called without an explicit Locale; use String.format(Locale.ROOT, …) for locale-neutral output."
+          class="net.sourceforge.pmd.lang.rule.xpath.XPathRule">
+        <description>
+            String.format(format, args…) is locale-sensitive for %f, %e, %g, and %t
+            conversion specifiers. Always supply an explicit Locale (Locale.ROOT for
+            machine/test output) as the first argument.
+        </description>
+        <priority>2</priority>
+        <properties>
+            <property name="xpath">
+                <value>
+<![CDATA[
+//MethodCall[
+    @MethodName = 'format'
+    and *[1][pmd-java:typeIs('java.lang.String')]
+    and not(ArgumentList/*[1][pmd-java:typeIs('java.util.Locale')])
+]
+]]>
+                </value>
+            </property>
+        </properties>
+        <example>
+<![CDATA[
+// BAD - locale-sensitive on EU JVMs
+String s = String.format("%.1f", 69.8);
+
+// GOOD - always locale-neutral
+String s = String.format(Locale.ROOT, "%.1f", 69.8);
+]]>
+        </example>
+    </rule>
+
+</ruleset>

@@ -1,0 +1,213 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ * Copyright 2026 Nikolas Charalambidis
+ */
+
+package dev.nichar.pinkypromise.compare;
+
+import dev.nichar.pinkypromise.Ignore;
+import dev.nichar.pinkypromise.contract.Contract;
+import dev.nichar.pinkypromise.contract.ContractFormat;
+import dev.nichar.pinkypromise.contract.Entry;
+import dev.nichar.pinkypromise.contract.Kind;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * Compares two contracts and tells which SemVer level each difference needs.
+ *
+ * <p>
+ * The rules, for a release that existing builds must keep working with:
+ * </p>
+ * <ul>
+ * <li>A goal or an optional parameter added: minor. A required parameter without a default added: major.</li>
+ * <li>A goal or parameter removed: major.</li>
+ * <li>{@code -D} property, expression or default value added, removed or changed: major, except a property added
+ * where there was none (minor).</li>
+ * <li>Required: optional to required is major, required to optional minor.</li>
+ * <li>Type: changes in {@link TypeCompatibility} are a patch, every other change is major.</li>
+ * <li>Alias added: minor; removed or changed: major.</li>
+ * <li>Deprecated: added is minor, removed is a patch.</li>
+ * <li>Default phase or aggregator changed, goal prefix changed: major.</li>
+ * <li>Requires a project: now required is major, no longer required minor.</li>
+ * <li>Thread safety changed: minor (Maven only warns in parallel builds).</li>
+ * <li>Minimum Java or Maven version raised or newly set: major; lowered or dropped: minor.</li>
+ * <li>Any other attribute: major, to be on the safe side.</li>
+ * </ul>
+ */
+public final class ContractComparator {
+
+    private ContractComparator() {
+    }
+
+    /**
+     * Compares the baseline contract with the current one.
+     *
+     * @param baseline the contract of the last release
+     * @param current the contract being built
+     * @param ignores accepted changes
+     * @return the changes, in contract order, with ignores applied
+     */
+    public static List<Change> compare(Contract baseline, Contract current, List<Ignore> ignores) {
+        Map<String, Entry> before = baseline.byId();
+        Map<String, Entry> after = current.byId();
+        Set<String> ids = new LinkedHashSet<>(before.keySet());
+        ids.addAll(after.keySet());
+
+        List<Change> changes = new ArrayList<>();
+        for (String id : ids) {
+            Entry old = before.get(id);
+            Entry now = after.get(id);
+            if (old == null) {
+                changes.add(added(now));
+            } else if (now == null) {
+                changes.add(new Change(old.kind(), old.name(), null, ContractFormat.format(old), null, Level.MAJOR,
+                    "removed; builds that use it fail", null));
+            } else {
+                compareAttributes(old, now, changes);
+            }
+        }
+
+        List<Change> result = new ArrayList<>(changes.size());
+        for (Change change : changes) {
+            result.add(applyIgnores(change, ignores));
+        }
+        return result;
+    }
+
+    /**
+     * Returns the level the changes need together: the highest level of the changes that are not ignored.
+     *
+     * @param changes the changes
+     * @return the needed level
+     */
+    public static Level level(List<Change> changes) {
+        Level level = Level.NONE;
+        for (Change change : changes) {
+            level = level.max(change.effectiveLevel());
+        }
+        return level;
+    }
+
+    private static Change applyIgnores(Change change, List<Ignore> ignores) {
+        for (Ignore ignore : ignores) {
+            if (ignore.matches(change.kind().keyword(), change.name(), change.key())) {
+                return change.ignore(ignore.getJustification().strip());
+            }
+        }
+        return change;
+    }
+
+    private static Change added(Entry entry) {
+        Level level = Level.MINOR;
+        String reason = "new " + entry.kind().keyword();
+        if (entry.kind() == Kind.PARAM && "true".equals(entry.get("required")) && entry.get("default") == null
+            && entry.get("expression") == null) {
+            level = Level.MAJOR;
+            reason = "new required parameter without a default; existing builds do not set it";
+        }
+        return new Change(entry.kind(), entry.name(), null, null, ContractFormat.format(entry), level, reason, null);
+    }
+
+    private static void compareAttributes(Entry old, Entry now, List<Change> changes) {
+        if (!old.name().equals(now.name())) {
+            changes.add(new Change(old.kind(), old.name(), "name", old.name(), now.name(), Level.MAJOR,
+                "the plugin's artifactId changed", null));
+        }
+        Set<String> keys = new LinkedHashSet<>(old.attributes().keySet());
+        keys.addAll(now.attributes().keySet());
+        for (String key : keys) {
+            String from = old.get(key);
+            String to = now.get(key);
+            if (!Objects.equals(from, to)) {
+                Rule rule = rule(old.kind(), key, from, to);
+                changes.add(new Change(old.kind(), old.name(), key, from, to, rule.level(), rule.reason(), null));
+            }
+        }
+    }
+
+    private static Rule rule(Kind kind, String key, String from, String to) {
+        return switch (kind) {
+            case PLUGIN -> pluginRule(key, from, to);
+            case GOAL -> goalRule(key, from, to);
+            case PARAM -> paramRule(key, from, to);
+        };
+    }
+
+    private static Rule pluginRule(String key, String from, String to) {
+        return switch (key) {
+            case "requiredJavaVersion" -> minimumRule("Java", from, to, Versions.compareJava(nz(from), nz(to)));
+            case "requiredMavenVersion" -> minimumRule("Maven", from, to, Versions.compare(nz(from), nz(to)));
+            case "goalPrefix" -> new Rule(Level.MAJOR, "command lines that use the prefix fail");
+            default -> unknown();
+        };
+    }
+
+    private static Rule minimumRule(String what, String from, String to, int comparison) {
+        if (to == null) {
+            return new Rule(Level.MINOR, "no minimum " + what + " version any more");
+        }
+        if (from == null || comparison < 0) {
+            return new Rule(Level.MAJOR, "builds on an older " + what + " fail");
+        }
+        return comparison > 0
+            ? new Rule(Level.MINOR, "minimum " + what + " version lowered")
+            : new Rule(Level.PATCH, "same minimum " + what + " version, written differently");
+    }
+
+    private static Rule goalRule(String key, String from, String to) {
+        return switch (key) {
+            case "phase" -> new Rule(Level.MAJOR, "executions bound without a phase run at another time");
+            case "aggregator" -> new Rule(Level.MAJOR, "the goal runs once per build instead of per module or back");
+            case "requiresProject" -> "true".equals(to)
+                ? new Rule(Level.MAJOR, "the goal no longer runs without a project")
+                : new Rule(Level.MINOR, "the goal also runs without a project");
+            case "threadSafe" -> new Rule(Level.MINOR, "thread safety changed; Maven only warns in parallel builds");
+            case "deprecated" -> deprecatedRule(to);
+            default -> unknown();
+        };
+    }
+
+    private static Rule paramRule(String key, String from, String to) {
+        return switch (key) {
+            case "type" -> from != null && to != null && TypeCompatibility.compatible(from, to)
+                ? new Rule(Level.PATCH, "compatible type; configurations stay valid")
+                : new Rule(Level.MAJOR, "existing values may no longer convert");
+            case "required" -> "true".equals(to)
+                ? new Rule(Level.MAJOR, "builds that do not set it fail")
+                : new Rule(Level.MINOR, "no longer required");
+            case "property" -> from == null
+                ? new Rule(Level.MINOR, "new -D property")
+                : new Rule(Level.MAJOR, "builds that set -D" + from + " are silently ignored");
+            case "alias" -> from == null
+                ? new Rule(Level.MINOR, "new alias")
+                : new Rule(Level.MAJOR, "configurations that use the alias " + from + " fail");
+            case "default" -> new Rule(Level.MAJOR, "builds that rely on the default behave differently");
+            case "expression" -> new Rule(Level.MAJOR, "the value now comes from somewhere else");
+            case "deprecated" -> deprecatedRule(to);
+            default -> unknown();
+        };
+    }
+
+    private static Rule deprecatedRule(String to) {
+        return to != null
+            ? new Rule(Level.MINOR, "deprecated; plan its removal for the next major release")
+            : new Rule(Level.PATCH, "no longer deprecated");
+    }
+
+    private static Rule unknown() {
+        return new Rule(Level.MAJOR, "unknown attribute; treated as breaking");
+    }
+
+    private static String nz(String value) {
+        return value == null ? "" : value;
+    }
+
+    /** The level of an attribute change and why. */
+    private record Rule(Level level, String reason) {
+    }
+}

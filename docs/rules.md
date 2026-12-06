@@ -1,0 +1,40 @@
+# Rules
+
+The level each difference between the baseline and the current contract needs, for a release that existing builds must keep working with. The rules are implemented in `ContractComparator` and `TypeCompatibility`; when in doubt, a change is major.
+
+| Change | Level |
+|---|---|
+| Goal or optional parameter added | minor |
+| Required parameter without default (or expression) added | major |
+| Goal or parameter removed | major |
+| `-D` property added where there was none | minor |
+| `-D` property renamed or removed | major |
+| Parameter becomes required / optional | major / minor |
+| Type: primitive ↔ wrapper, among `List`/`Set`/`Collection` (and implementations), among `Map`s, `int`→`long`, `float`→`double` | patch |
+| Any other type change | major |
+| Default value or expression added, removed or changed (literal or `${...}`) | major |
+| Alias added / removed or changed | minor / major |
+| Deprecated / undeprecated | minor / patch |
+| Default phase changed, aggregator changed, goal prefix changed | major |
+| `requiresProject` false → true / true → false | major / minor |
+| `threadSafe` changed | minor |
+| `requiredJavaVersion` / `requiredMavenVersion` raised or newly set / lowered or dropped | major / minor |
+| Any other attribute | major |
+
+The needed level of a release is the highest level of its changes that are not ignored, plus its declared [behavior changes](configuration.md#behavior-changes).
+
+## Allowed level
+
+`allowedLevel` sets it directly. Otherwise it is the step from `baselineVersion` to `targetVersion` (the project version when not set):
+
+| Step | 1.0.0 and above | Below 1.0.0 |
+|---|---|---|
+| Major (`1.4.2` → `2.0.0`) | major | major |
+| Minor (`1.4.2` → `1.5.0`) | minor | major |
+| Patch (`1.4.2` → `1.4.3`) | patch | minor |
+
+Qualifiers (`-SNAPSHOT`, `-rc1`) are ignored. A target that is not higher than the baseline is an error.
+
+## Inherited parameters
+
+Inherited parameters (e.g. from `maven-reporting-impl`) are compared like the others; they change when that dependency changes. Accept their changes with an ignore such as `<subject>report.*</subject>`.

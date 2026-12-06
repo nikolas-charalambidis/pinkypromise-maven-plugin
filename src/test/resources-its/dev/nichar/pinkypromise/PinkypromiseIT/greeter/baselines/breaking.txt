@@ -1,0 +1,5 @@
+# Contract of 1.0.0: 1.1.0 also renames the property of name, which breaks builds that set -Dname.
+plugin greeter-maven-plugin goalPrefix=greeter requiredJavaVersion=17 requiredMavenVersion=3.6.3
+goal greet phase=validate requiresProject=true aggregator=false threadSafe=true
+param greet.name type=java.lang.String required=false property=name default=World
+param greet.skip type=boolean required=false property=greet.skip default=false

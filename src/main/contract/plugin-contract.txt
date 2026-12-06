@@ -1,0 +1,25 @@
+# Plugin contract of pinkypromise-maven-plugin, generated from META-INF/maven/plugin.xml. Do not edit.
+# Regenerate with: mvn process-classes pinkypromise:dump
+plugin pinkypromise-maven-plugin goalPrefix=pinkypromise requiredJavaVersion=17 requiredMavenVersion=3.6.3
+goal check phase=verify requiresProject=true aggregator=false threadSafe=true
+param check.allowedLevel type=java.lang.String required=false property=pinkypromise.allowedLevel
+param check.baseline type=java.io.File required=false property=pinkypromise.baseline
+param check.baselineVersion type=java.lang.String required=false property=pinkypromise.baselineVersion
+param check.behaviorChanges type=java.util.List required=false
+param check.contractFile type=java.io.File required=true property=pinkypromise.contractFile default=${project.basedir}/src/main/contract/plugin-contract.txt
+param check.descriptor type=java.io.File required=true default=${project.build.outputDirectory}/META-INF/maven/plugin.xml
+param check.failOnViolation type=boolean required=false property=pinkypromise.failOnViolation default=true
+param check.githubAnnotations type=java.lang.Boolean required=false property=pinkypromise.githubAnnotations
+param check.githubSummary type=boolean required=false property=pinkypromise.githubSummary default=true
+param check.ignores type=java.util.List required=false
+param check.outputDirectory type=java.io.File required=false property=pinkypromise.outputDirectory default=${project.build.directory}
+param check.skip type=boolean required=false property=pinkypromise.skip default=false
+param check.targetVersion type=java.lang.String required=false property=pinkypromise.targetVersion
+goal dump phase=process-classes requiresProject=true aggregator=false threadSafe=true
+param dump.contractFile type=java.io.File required=true property=pinkypromise.contractFile default=${project.basedir}/src/main/contract/plugin-contract.txt
+param dump.descriptor type=java.io.File required=true default=${project.build.outputDirectory}/META-INF/maven/plugin.xml
+param dump.skip type=boolean required=false property=pinkypromise.skip default=false
+goal verify-dump phase=verify requiresProject=true aggregator=false threadSafe=true
+param verify-dump.contractFile type=java.io.File required=true property=pinkypromise.contractFile default=${project.basedir}/src/main/contract/plugin-contract.txt
+param verify-dump.descriptor type=java.io.File required=true default=${project.build.outputDirectory}/META-INF/maven/plugin.xml
+param verify-dump.skip type=boolean required=false property=pinkypromise.skip default=false

@@ -1,0 +1,141 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ * Copyright 2026 Nikolas Charalambidis
+ */
+
+package dev.nichar.pinkypromise.report;
+
+import dev.nichar.pinkypromise.compare.Change;
+import dev.nichar.pinkypromise.compare.ContractComparator;
+import dev.nichar.pinkypromise.compare.Level;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Result of a contract check, and its console, Markdown and JSON renderings.
+ *
+ * @param baseline what was compared with, e.g. {@code 1.1.0}
+ * @param changes the changes, ignored ones included
+ * @param allowed the highest level the target version allows
+ */
+public record Report(String baseline, List<Change> changes, Level allowed) {
+
+    /** At most this many changes are listed in the Markdown summary, which GitHub limits in size. */
+    static final int MAX_LISTED = 200;
+
+    /**
+     * Creates a report with an unmodifiable copy of the changes.
+     */
+    public Report {
+        changes = List.copyOf(changes);
+    }
+
+    /**
+     * Returns the level the changes need.
+     *
+     * @return the highest level of the changes that are not ignored
+     */
+    public Level level() {
+        return ContractComparator.level(changes);
+    }
+
+    /**
+     * Tells whether the changes need more than the target version allows.
+     *
+     * @return {@code true} when the check fails
+     */
+    public boolean violated() {
+        return level().exceeds(allowed);
+    }
+
+    /**
+     * Returns the one-line verdict.
+     *
+     * @return e.g. {@code Needs a major release, but the target version allows only minor changes.}
+     */
+    public String verdict() {
+        Level level = level();
+        if (violated()) {
+            return String.format(Locale.ROOT, "Needs a %s release, but the target version allows only %s changes.",
+                level.label(), allowed.label());
+        }
+        return String.format(Locale.ROOT, "Needs: %s (allowed: %s).", level.label(), allowed.label());
+    }
+
+    /**
+     * Renders the report for the console, one line per change.
+     *
+     * @return the lines
+     */
+    public List<String> consoleLines() {
+        return changes.stream().map(Report::consoleLine).toList();
+    }
+
+    private static String consoleLine(Change change) {
+        String line = String.format(Locale.ROOT, "[%s] %s (%s)", change.level().label(), change.describe(),
+            change.reason());
+        return change.ignored() ? line + " - ignored: " + change.justification() : line;
+    }
+
+    /**
+     * Renders the report as Markdown, e.g. for {@code $GITHUB_STEP_SUMMARY}.
+     *
+     * @return the Markdown
+     */
+    public String markdown() {
+        StringBuilder out = new StringBuilder("## Plugin contract\n\n");
+        out.append("Goals, parameters, `-D` properties, types and defaults, compared with ")
+            .append(escape(baseline)).append(".\n\n");
+        out.append(violated() ? "**" + verdict() + "**" : verdict()).append("\n");
+        if (changes.isEmpty()) {
+            return out.append("\nNo changes.\n").toString();
+        }
+        out.append("\n| Level | Change | Why |\n|---|---|---|\n");
+        changes.stream().limit(MAX_LISTED).forEach(change -> {
+            String why = change.ignored()
+                ? "~~" + escape(change.reason()) + "~~ ignored: " + escape(change.justification())
+                : escape(change.reason());
+            out.append("| ").append(change.level().label()).append(" | `").append(change.describe().replace("`", "'"))
+                .append("` | ").append(why).append(" |\n");
+        });
+        if (changes.size() > MAX_LISTED) {
+            out.append("\n... and ").append(changes.size() - MAX_LISTED).append(" more.\n");
+        }
+        return out.toString();
+    }
+
+    /**
+     * Renders the report as JSON.
+     *
+     * @return the JSON document
+     */
+    public String json() {
+        StringBuilder out = new StringBuilder("{\n");
+        out.append("  \"baseline\": ").append(Json.string(baseline)).append(",\n");
+        out.append("  \"level\": ").append(Json.string(level().label())).append(",\n");
+        out.append("  \"allowed\": ").append(Json.string(allowed.label())).append(",\n");
+        out.append("  \"violated\": ").append(violated()).append(",\n");
+        out.append("  \"changes\": [");
+        for (int i = 0; i < changes.size(); i++) {
+            Change change = changes.get(i);
+            out.append(i == 0 ? "\n" : ",\n").append("    {");
+            out.append("\"kind\": ").append(Json.string(change.kind().keyword()));
+            out.append(", \"name\": ").append(Json.string(change.name()));
+            out.append(", \"key\": ").append(Json.string(change.key()));
+            out.append(", \"old\": ").append(Json.string(change.oldValue()));
+            out.append(", \"new\": ").append(Json.string(change.newValue()));
+            out.append(", \"level\": ").append(Json.string(change.level().label()));
+            out.append(", \"reason\": ").append(Json.string(change.reason()));
+            out.append(", \"ignored\": ").append(change.ignored());
+            out.append(", \"justification\": ").append(Json.string(change.justification()));
+            out.append('}');
+        }
+        out.append(changes.isEmpty() ? "]\n" : "\n  ]\n").append("}\n");
+        return out.toString();
+    }
+
+    /** Escapes text for a Markdown table cell. */
+    private static String escape(String text) {
+        return text.replace("|", "\\|").replace("\n", " ");
+    }
+}

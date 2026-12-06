@@ -1,0 +1,127 @@
+# Configuration
+
+## Goals
+
+| Goal | Default phase | What it does |
+|---|---|---|
+| `pinkypromise:check` | `verify` | Compares the built `plugin.xml` with the baseline release and fails when the needed SemVer level exceeds the allowed one. Without a baseline it does nothing. |
+| `pinkypromise:dump` | `process-classes` | Writes the contract as a committed, human-readable file, one line per goal and parameter. See [Contract file](contract-file.md). |
+| `pinkypromise:verify-dump` | `verify` | Fails when the committed contract file is stale, so every contract change is a reviewed diff. |
+
+Goals only run on `maven-plugin` projects; others are skipped.
+
+```xml
+<plugin>
+    <groupId>dev.nichar</groupId>
+    <artifactId>pinkypromise-maven-plugin</artifactId>
+    <version>${pinkypromise.version}</version>
+    <executions>
+        <execution>
+            <goals>
+                <goal>check</goal>
+                <goal>verify-dump</goal>
+            </goals>
+        </execution>
+    </executions>
+</plugin>
+```
+
+```shell
+mvn verify -Dpinkypromise.baselineVersion=1.1.0 -Dpinkypromise.targetVersion=1.1.1
+mvn verify -Dpinkypromise.baselineVersion=1.1.0 -Dpinkypromise.allowedLevel=patch   # e.g. on release/1.1.x
+mvn process-classes pinkypromise:dump                                                 # update the committed contract
+```
+
+## Parameters
+
+| Parameter | Property | Goal | Default | Description |
+|---|---|---|---|---|
+| `baselineVersion` | `pinkypromise.baselineVersion` | check | | Released version to compare with, resolved as `groupId:artifactId:jar:version` from the project and plugin repositories. A version range such as `[1.1,1.2)` or `[0,)` selects the highest release in it; see [Baseline range](#baseline-range). |
+| `baseline` | `pinkypromise.baseline` | check | | Local baseline instead: a plugin JAR, a `plugin.xml` or a contract file. Needs `allowedLevel`. Useful offline. |
+| `targetVersion` | `pinkypromise.targetVersion` | check | project version | Version being released. The allowed level is the step from the baseline (below 1.0.0, a minor step allows major, a patch step minor). Set it when the project version is a CI-friendly placeholder such as `0.0.0-SNAPSHOT`. |
+| `allowedLevel` | `pinkypromise.allowedLevel` | check | | `patch`, `minor` or `major`, instead of `targetVersion`. |
+| `ignores` | | check | | Accepted changes; see [Ignores](#ignores). |
+| `behaviorChanges` | | check | | Behavior changes the descriptor cannot show; see [Behavior changes](#behavior-changes). |
+| `failOnViolation` | `pinkypromise.failOnViolation` | check | `true` | Fail, or only warn. |
+| `outputDirectory` | `pinkypromise.outputDirectory` | check | `${project.build.directory}` | Where `pinkypromise-report.md` and `pinkypromise-report.json` go. |
+| `githubSummary` | `pinkypromise.githubSummary` | check | `true` | Append the Markdown report to `$GITHUB_STEP_SUMMARY` when set. |
+| `githubAnnotations` | `pinkypromise.githubAnnotations` | check | on GitHub Actions | Print GitHub annotations for a violation; see [Reports](#reports). Not set: only when `GITHUB_ACTIONS=true`. |
+| `contractFile` | `pinkypromise.contractFile` | all | `src/main/contract/plugin-contract.txt` | The committed contract. `check` uses it to place annotations at the changed lines. |
+| `skip` | `pinkypromise.skip` | all | `false` | Skip. |
+
+`allowedLevel` and `targetVersion` are mutually exclusive. With a local `baseline` the baseline version is unknown, so `allowedLevel` is required.
+
+## Baseline range
+
+`baselineVersion` also takes a Maven version range, so CI does not have to look the last release up:
+
+```shell
+mvn verify -Dpinkypromise.baselineVersion='[0,)' -Dpinkypromise.allowedLevel=minor        # master: the latest release
+mvn verify -Dpinkypromise.baselineVersion='[1.1,1.2)' -Dpinkypromise.allowedLevel=patch   # release/1.1.x
+```
+
+- The versions come from the repository metadata (`maven-metadata.xml`); the highest release in the range is the baseline.
+- Versions with a qualifier (`-SNAPSHOT`, `-rc1`, `-beta`) are left out.
+- When the allowed level comes from the target version (no `allowedLevel`), only releases lower than the target count. If the range has releases but none is lower, the check fails, as the target is probably wrong.
+- A range without a release, e.g. before the first release of a line, skips the check.
+- Maven caches remote metadata (daily by default). Run CI with `-U`, so a release published since is seen.
+
+## Ignores
+
+An accepted change, for example a default changed on purpose. Ignored changes are reported but do not count; an ignore that matches nothing warns, so stale ones get removed.
+
+```xml
+<configuration>
+    <ignores>
+        <ignore>
+            <subject>scan.threads</subject>
+            <key>default</key>
+            <justification>The old default overloaded CI runners (#123).</justification>
+        </ignore>
+    </ignores>
+</configuration>
+```
+
+- `subject`: `plugin`, a goal or `goal.param`; `*` is a wildcard (e.g. `report.*`).
+- `key`: the attribute (`default`, `type`, `property`, ...); empty for any.
+- `justification`: mandatory.
+
+## Behavior changes
+
+`check` sees only what `plugin.xml` declares. When a goal or parameter keeps its declaration but behaves differently (`failOnError=true` now also fails on warnings, a default computed in Java changes), the descriptor is identical and nothing is reported. Two ways to cover it:
+
+**Declare it.** Add a `<behaviorChange>` with the change:
+
+```xml
+<configuration>
+    <behaviorChanges>
+        <behaviorChange>
+            <subject>scan.failOnError</subject>      <!-- plugin, a goal, or goal.parameter -->
+            <since>2.0.0</since>                     <!-- first version with the new behavior -->
+            <level>major</level>                     <!-- patch, minor or major; default major -->
+            <description>Also fails on warnings (#456).</description>
+        </behaviorChange>
+    </behaviorChanges>
+</configuration>
+```
+
+It counts like a detected change as long as the baseline is older than `since`, so it can stay in the POM after the release. With a local `baseline` file the baseline version is unknown, so every declaration counts. `subject`, `since` and `description` are mandatory; an unknown subject warns.
+
+**Test it.** Declarations depend on the author noticing. Integration tests that assert the exact outcome per parameter value (exit code, files written, log lines), e.g. with [itf](https://github.com/khmarbaise/maven-it-extension), catch the change the author did not notice: the test breaks, and updating it is the moment to add the `<behaviorChange>`.
+
+## Reports
+
+`check` logs one line per change and writes `pinkypromise-report.md` and `pinkypromise-report.json` to `outputDirectory`. On GitHub Actions the Markdown report is appended to the job summary.
+
+On GitHub Actions a violation is also printed as annotations: one for the verdict and one per change that needs more than allowed, at its line of the committed contract file when the line is there, so it shows in the pull request diff. They are errors, or warnings with `failOnViolation=false`. GitHub shows only the first annotations of a step, so the verdict comes first.
+
+```
+::error title=Plugin contract::Needs a major release, but the target version allows only minor changes.
+::error file=src/main/contract/plugin-contract.txt,line=5,title=Plugin contract (major)::param greet.name: property changed from name to greet.name (builds that set -Dname are silently ignored)
+```
+
+```
+[INFO] Plugin contract compared with 1.1.1: 1 change(s).
+[ERROR] [minor] param scan.failOnScanError: added (new param)
+[ERROR] Needs a minor release, but the target version allows only patch changes.
+```

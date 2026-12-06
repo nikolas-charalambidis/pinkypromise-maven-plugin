@@ -1,0 +1,432 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ * Copyright 2026 Nikolas Charalambidis
+ */
+
+package dev.nichar.pinkypromise;
+
+import static com.soebes.itf.extension.assertj.MavenITAssertions.assertThat;
+
+import com.soebes.itf.jupiter.extension.MavenGoal;
+import com.soebes.itf.jupiter.extension.MavenJupiterExtension;
+import com.soebes.itf.jupiter.extension.MavenProfile;
+import com.soebes.itf.jupiter.extension.MavenProjectSources;
+import com.soebes.itf.jupiter.extension.MavenRepository;
+import com.soebes.itf.jupiter.extension.MavenTest;
+import com.soebes.itf.jupiter.extension.SystemProperty;
+import com.soebes.itf.jupiter.maven.MavenExecutionResult;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.TestMethodOrder;
+
+/**
+ * Integration tests: real Maven builds of small Maven plugin projects in {@code src/test/resources-its} that bind
+ * pinkypromise.
+ * <p>
+ * Check the build result with {@code isSuccessful()} / {@code isFailure()}, not with the "BUILD FAILURE" log line,
+ * which Maven 4 logs at ERROR level instead of INFO.
+ * <p>
+ * The tests share one local repository ({@code @MavenRepository}), so the fixture builds download their plugins once,
+ * and run one after another, as Maven 3.6.3 does not lock a shared repository. The shared repository also carries
+ * the baseline release: {@link #baseline_release_is_installed} installs version 1.0.0 of the {@code next_release}
+ * plugin first, which the {@code resolved_*} tests resolve with {@code baselineVersion=1.0.0}, the way a release in a
+ * remote repository is resolved. Running a {@code resolved_*} test alone fails.
+ * <p>
+ * Most tests build the shared {@code greeter} fixture with different {@code -D} properties and profiles: version
+ * 1.1.0 of a plugin, with local baseline contracts of 1.0.0 in {@code baselines/}.
+ */
+@MavenJupiterExtension
+@MavenRepository
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+class PinkypromiseIT {
+
+    /** Release 1.1.0 of a plugin with {@code check} and {@code verify-dump} bound; see its {@code pom.xml}. */
+    private static final String GREETER = "dev/nichar/pinkypromise/PinkypromiseIT/greeter";
+
+    /**
+     * Release 1.1.0 of the plugin {@code baseline_release_is_installed} installs as 1.0.0, with {@code check} bound.
+     */
+    private static final String NEXT_RELEASE = "dev/nichar/pinkypromise/PinkypromiseIT/next_release";
+
+    /** The verdict when the change needs a major release but the target allows only minor changes. */
+    private static final String MAJOR_VERDICT = "Needs a major release, but the target version allows only minor "
+        + "changes.";
+
+    @MavenTest
+    @MavenGoal("process-classes")
+    @MavenGoal("pinkypromise:dump")
+    void dump_writes_contract_file(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .anyMatch(line -> line.startsWith("Contract written: ") && line.endsWith("plugin-contract.txt"));
+        final var contract = project(result).resolve("src/main/contract/plugin-contract.txt");
+        // Read-only parameters (greet.internal) are not part of the contract; goals and parameters are sorted.
+        Assertions.assertThat(Files.readAllLines(contract)).containsExactly(
+            "# Plugin contract of dump-maven-plugin, generated from META-INF/maven/plugin.xml. Do not edit.",
+            "# Regenerate with: mvn process-classes pinkypromise:dump",
+            "plugin dump-maven-plugin goalPrefix=dump requiredJavaVersion=17 requiredMavenVersion=3.6.3",
+            "goal greet phase=validate requiresProject=true aggregator=false threadSafe=true",
+            "param greet.name type=java.lang.String required=false property=greet.name default=World",
+            "param greet.times type=int required=false default=1",
+            "goal wave requiresProject=false aggregator=false threadSafe=false",
+            "param wave.hands type=java.util.List required=true");
+    }
+
+    /**
+     * Without a baseline, {@code check} only says so, and {@code verify-dump} passes on the committed contract.
+     */
+    @MavenTest
+    @MavenProjectSources(sources = GREETER)
+    @MavenGoal("verify")
+    void verify_without_baseline(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .anyMatch(line -> line.startsWith("No baseline: set pinkypromise.baselineVersion"))
+            .anyMatch(line -> line.startsWith("Contract file is up to date: "));
+        Assertions.assertThat(project(result).resolve("target/pinkypromise-report.md")).doesNotExist();
+    }
+
+    @MavenTest
+    @MavenProjectSources(sources = GREETER)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.contractFile", content = "contracts/stale.txt")
+    void verify_dump_fails_on_stale_contract(final MavenExecutionResult result) {
+        assertThat(result).isFailure();
+
+        assertThat(result).out().error()
+            .anyMatch(line -> line.startsWith("Contract file is stale: "))
+            .contains(
+                "- param greet.name type=java.lang.String required=false property=greet.name default=Everyone",
+                "+ param greet.greeting type=java.lang.String required=false property=greet.greeting default=Hello",
+                "+ param greet.name type=java.lang.String required=false property=greet.name default=World")
+            .noneMatch(line -> line.contains("greet.skip"))
+            .anyMatch(line -> line.contains("The plugin contract changed; review the change and update stale.txt "
+                + "with: mvn process-classes pinkypromise:dump"));
+    }
+
+    @MavenTest
+    @MavenProjectSources(sources = GREETER)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baseline", content = "baselines/compatible.txt")
+    @SystemProperty(value = "pinkypromise.allowedLevel", content = "minor")
+    void check_passes_on_compatible_change(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .contains("Plugin contract compared with compatible.txt: 1 change(s).")
+            .anyMatch(line -> line.startsWith("[minor] param greet.greeting: added"))
+            .contains("Needs: minor (allowed: minor).");
+        assertThat(result).out().error().isEmpty();
+        Assertions.assertThat(Files.readString(project(result).resolve("target/pinkypromise-report.md")))
+            .contains("Needs: minor (allowed: minor).", "| minor | `param greet.greeting: added` |");
+        Assertions.assertThat(Files.readString(project(result).resolve("target/pinkypromise-report.json")))
+            .contains("\"level\": \"minor\"", "\"violated\": false", "\"name\": \"greet.greeting\"");
+    }
+
+    @MavenTest
+    @MavenProjectSources(sources = GREETER)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baseline", content = "baselines/breaking.txt")
+    @SystemProperty(value = "pinkypromise.allowedLevel", content = "minor")
+    void check_fails_on_breaking_change(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isFailure();
+
+        assertThat(result).out().error()
+            .anyMatch(line -> line.startsWith("[major] param greet.name: property changed from name to greet.name"))
+            .contains(MAJOR_VERDICT)
+            .anyMatch(line -> line.contains("Plugin contract: " + MAJOR_VERDICT + " Revert the change, raise the "
+                + "target version, or add an <ignore> with a justification."));
+        // The minor change is within the allowed level, so it is logged at INFO.
+        assertThat(result).out().info().anyMatch(line -> line.startsWith("[minor] param greet.greeting: added"));
+        Assertions.assertThat(Files.readString(project(result).resolve("target/pinkypromise-report.md")))
+            .contains("**" + MAJOR_VERDICT + "**", "| major | `param greet.name: property changed from name to "
+                + "greet.name` |");
+        Assertions.assertThat(Files.readString(project(result).resolve("target/pinkypromise-report.json")))
+            .contains("\"level\": \"major\"", "\"allowed\": \"minor\"", "\"violated\": true",
+                "\"kind\": \"param\", \"name\": \"greet.name\", \"key\": \"property\", \"old\": \"name\", "
+                    + "\"new\": \"greet.name\", \"level\": \"major\"");
+    }
+
+    /**
+     * An {@code <ignore>} accepts the renamed property, so only the minor change counts; the second ignore matches
+     * nothing and warns.
+     */
+    @MavenTest
+    @MavenProjectSources(sources = GREETER)
+    @MavenGoal("verify")
+    @MavenProfile("ignores")
+    @SystemProperty(value = "pinkypromise.baseline", content = "baselines/breaking.txt")
+    @SystemProperty(value = "pinkypromise.allowedLevel", content = "minor")
+    void check_passes_with_ignored_change(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .anyMatch(line -> line.startsWith("[major] param greet.name: property changed from name to greet.name")
+                && line.endsWith(" - ignored: Prefixed like the other properties (#1)."))
+            .contains("Needs: minor (allowed: minor).");
+        assertThat(result).out().warn()
+            .contains("Unused <ignore> greet.times: no matching change; remove it.")
+            .noneMatch(line -> line.contains("<ignore> greet.name"));
+        Assertions.assertThat(Files.readString(project(result).resolve("target/pinkypromise-report.json")))
+            .contains("\"violated\": false", "\"ignored\": true, \"justification\": \"Prefixed like the other "
+                + "properties (#1).\"");
+    }
+
+    @MavenTest
+    @MavenProjectSources(sources = GREETER)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baseline", content = "baselines/breaking.txt")
+    @SystemProperty(value = "pinkypromise.allowedLevel", content = "minor")
+    @SystemProperty(value = "pinkypromise.failOnViolation", content = "false")
+    void check_only_warns_without_fail_on_violation(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().error().contains(MAJOR_VERDICT);
+        assertThat(result).out().warn()
+            .anyMatch(line -> line.startsWith("Plugin contract: " + MAJOR_VERDICT));
+        Assertions.assertThat(project(result).resolve("target/pinkypromise-report.json")).exists();
+    }
+
+    /**
+     * A declared behavior change counts like a detected one; with a local baseline file its version is unknown, so
+     * every declaration counts.
+     */
+    @MavenTest
+    @MavenProjectSources(sources = GREETER)
+    @MavenGoal("verify")
+    @MavenProfile("behavior-change")
+    @SystemProperty(value = "pinkypromise.baseline", content = "baselines/compatible.txt")
+    @SystemProperty(value = "pinkypromise.allowedLevel", content = "minor")
+    void check_fails_on_declared_behavior_change(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isFailure();
+
+        assertThat(result).out().warn()
+            .contains("Baseline version unknown; counting greet.name since 1.1.0 (major): Greets in upper case (#2).");
+        assertThat(result).out().error()
+            .anyMatch(line -> line.startsWith("[major] param greet.name: behavior changed: Greets in upper case (#2)."))
+            .contains(MAJOR_VERDICT);
+        Assertions.assertThat(Files.readString(project(result).resolve("target/pinkypromise-report.json")))
+            .contains("\"key\": \"behavior\"");
+    }
+
+    /**
+     * {@code pinkypromise.skip} skips every goal, even with a stale contract file and a breaking change.
+     */
+    @MavenTest
+    @MavenProjectSources(sources = GREETER)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.skip", content = "true")
+    @SystemProperty(value = "pinkypromise.contractFile", content = "contracts/stale.txt")
+    @SystemProperty(value = "pinkypromise.baseline", content = "baselines/breaking.txt")
+    @SystemProperty(value = "pinkypromise.allowedLevel", content = "minor")
+    void skip_skips_every_goal(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .filteredOn("Skipped."::equals)
+            .hasSize(2);
+        Assertions.assertThat(project(result).resolve("target/pinkypromise-report.md")).doesNotExist();
+    }
+
+    @MavenTest
+    @MavenProjectSources(sources = GREETER)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baseline", content = "baselines/compatible.txt")
+    @SystemProperty(value = "pinkypromise.allowedLevel", content = "minor")
+    @SystemProperty(value = "pinkypromise.targetVersion", content = "1.2.0")
+    void allowed_level_and_target_version_are_exclusive(final MavenExecutionResult result) {
+        assertThat(result).isFailure();
+
+        assertThat(result).out().error()
+            .anyMatch(line -> line.contains("Set pinkypromise.allowedLevel or pinkypromise.targetVersion, not both"));
+    }
+
+    @MavenTest
+    @MavenProjectSources(sources = GREETER)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baseline", content = "baselines/compatible.txt")
+    void local_baseline_needs_allowed_level(final MavenExecutionResult result) {
+        assertThat(result).isFailure();
+
+        assertThat(result).out().error()
+            .anyMatch(line -> line.contains("With a local pinkypromise.baseline, set pinkypromise.allowedLevel: the "
+                + "baseline version is unknown"));
+    }
+
+    /**
+     * Goals on a project that is not a Maven plugin are skipped, even with a baseline that does not exist.
+     */
+    @MavenTest
+    @MavenGoal("verify")
+    void jar_project_is_skipped(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .filteredOn("Skipped: not a Maven plugin (packaging jar)."::equals)
+            .hasSize(3);
+    }
+
+    /**
+     * Installs release 1.0.0 into the shared local repository, for the {@code resolved_*} tests.
+     */
+    @MavenTest
+    @Order(1)
+    @MavenGoal("install")
+    void baseline_release_is_installed(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        Assertions.assertThat(result.getMavenProjectResult().getTargetCacheDirectory()
+            .resolve("dev/nichar/it/release-maven-plugin/1.0.0/release-maven-plugin-1.0.0.jar")).isRegularFile();
+    }
+
+    /**
+     * The baseline 1.0.0 is resolved from the repositories; from 1.0.0 to the project version 1.1.0, minor changes
+     * are allowed.
+     */
+    @MavenTest
+    @Order(2)
+    @MavenProjectSources(sources = NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "1.0.0")
+    void resolved_baseline_allows_minor_change(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .contains("Plugin contract compared with 1.0.0: 1 change(s).")
+            .anyMatch(line -> line.startsWith("[minor] param greet.greeting: added"))
+            .contains("Needs: minor (allowed: minor).");
+        Assertions.assertThat(Files.readString(project(result).resolve("target/pinkypromise-report.json")))
+            .contains("\"baseline\": \"1.0.0\"");
+    }
+
+    /**
+     * A behavior change since 1.0.0 is already in the 1.0.0 baseline, so it does not count.
+     */
+    @MavenTest
+    @Order(3)
+    @MavenProjectSources(sources = NEXT_RELEASE)
+    @MavenGoal("verify")
+    @MavenProfile("behavior-change-in-baseline")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "1.0.0")
+    void resolved_baseline_has_older_behavior_change(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .contains("Plugin contract compared with 1.0.0: 1 change(s).", "Needs: minor (allowed: minor).");
+        assertThat(result).out().plain().noneMatch(line -> line.contains("behavior changed"));
+    }
+
+    /**
+     * A behavior change since 1.1.0 is not in the 1.0.0 baseline: major by default, so 1.1.0 is not enough.
+     */
+    @MavenTest
+    @Order(4)
+    @MavenProjectSources(sources = NEXT_RELEASE)
+    @MavenGoal("verify")
+    @MavenProfile("behavior-change-in-target")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "1.0.0")
+    void resolved_baseline_misses_newer_behavior_change(final MavenExecutionResult result) {
+        assertThat(result).isFailure();
+
+        assertThat(result).out().error()
+            .anyMatch(line -> line.startsWith("[major] param greet.name: behavior changed: Greets in upper case (#2)."))
+            .contains(MAJOR_VERDICT);
+        assertThat(result).out().warn().noneMatch(line -> line.startsWith("Baseline version unknown"));
+    }
+
+    @MavenTest
+    @Order(5)
+    @MavenProjectSources(sources = NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "1.0.0")
+    @SystemProperty(value = "pinkypromise.targetVersion", content = "1.0.0")
+    void resolved_target_not_higher_than_baseline(final MavenExecutionResult result) {
+        assertThat(result).isFailure();
+
+        assertThat(result).out().error()
+            .anyMatch(line -> line.contains("The target version 1.0.0 is not higher than the baseline 1.0.0; set "
+                + "pinkypromise.targetVersion (e.g. 1.2.0) or pinkypromise.allowedLevel"));
+    }
+
+    @MavenTest
+    @Order(6)
+    @MavenProjectSources(sources = NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "0.9.0")
+    void resolved_baseline_missing(final MavenExecutionResult result) {
+        assertThat(result).isFailure();
+
+        assertThat(result).out().error()
+            .anyMatch(line -> line.contains("Cannot resolve the baseline dev.nichar.it:release-maven-plugin:0.9.0. "
+                + "Offline, set pinkypromise.baseline to a local JAR, plugin.xml or contract file."));
+    }
+
+    /**
+     * A range selects the highest release in it, resolved from the repository metadata: 1.0.0, below the project
+     * version 1.1.0.
+     */
+    @MavenTest
+    @Order(7)
+    @MavenProjectSources(sources = NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "[1.0,)")
+    void resolved_range_selects_highest_release(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .contains("Baseline: 1.0.0, the highest release in [1.0,).",
+                "Plugin contract compared with 1.0.0: 1 change(s).", "Needs: minor (allowed: minor).");
+    }
+
+    /**
+     * A range without a release, e.g. a new release line, skips the check.
+     */
+    @MavenTest
+    @Order(8)
+    @MavenProjectSources(sources = NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "[2.0,)")
+    void resolved_empty_range_skips(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .contains("No release in [2.0,): nothing to compare before the first release of the line.");
+        Assertions.assertThat(project(result).resolve("target/pinkypromise-report.md")).doesNotExist();
+    }
+
+    /**
+     * GitHub annotations are printed to standard output at the start of a line, without the Maven log prefix, on
+     * every Maven version; Maven 4 would prefix {@code System.out} of plugins with {@code [INFO] [stdout]}. Outside
+     * GitHub Actions there is no workspace, so they carry no file; on GitHub Actions the
+     * forked build inherits one, so only the part after the file is asserted.
+     */
+    @MavenTest
+    @MavenProjectSources(sources = GREETER)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baseline", content = "baselines/breaking.txt")
+    @SystemProperty(value = "pinkypromise.allowedLevel", content = "minor")
+    @SystemProperty(value = "pinkypromise.failOnViolation", content = "false")
+    @SystemProperty(value = "pinkypromise.githubAnnotations", content = "true")
+    void check_prints_github_annotations(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().plain()
+            .contains("::warning title=Plugin contract::" + MAJOR_VERDICT)
+            .anyMatch(line -> line.startsWith("::warning ") && line.endsWith("title=Plugin contract (major)::param "
+                + "greet.name: property changed from name to greet.name (builds that set -Dname are silently "
+                + "ignored)"));
+    }
+
+    /**
+     * The copy of the fixture project the build ran in.
+     */
+    private static Path project(final MavenExecutionResult result) {
+        return result.getMavenProjectResult().getTargetProjectDirectory();
+    }
+}

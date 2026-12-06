@@ -1,0 +1,579 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ * Copyright 2026 Nikolas Charalambidis
+ */
+
+package dev.nichar.pinkypromise;
+
+import static dev.nichar.pinkypromise.MojoHarness.set;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+import org.apache.maven.execution.DefaultMavenExecutionRequest;
+import org.apache.maven.execution.DefaultMavenExecutionResult;
+import org.apache.maven.execution.MavenSession;
+import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugin.MojoFailureException;
+import org.eclipse.aether.RepositorySystem;
+import org.eclipse.aether.RepositorySystemSession;
+import org.eclipse.aether.resolution.ArtifactRequest;
+import org.eclipse.aether.resolution.ArtifactResolutionException;
+import org.eclipse.aether.resolution.ArtifactResult;
+import org.eclipse.aether.resolution.VersionRangeRequest;
+import org.eclipse.aether.resolution.VersionRangeResolutionException;
+import org.eclipse.aether.resolution.VersionRangeResult;
+import org.eclipse.aether.util.version.GenericVersionScheme;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class CheckMojoTest {
+
+    /** Release 1.0.0: without {@code run.greeting}, so 1.1.0 adds an optional parameter (minor). */
+    private static final String COMPATIBLE = """
+                                             plugin demo-maven-plugin goalPrefix=demo
+                                             goal run
+                                             param run.name type=java.lang.String required=false property=demo.name default=World
+                                             """;
+
+    /** Release 1.0.0 where the property of {@code run.name} was {@code name}: renaming it is major. */
+    private static final String BREAKING = COMPATIBLE.replace("property=demo.name", "property=name");
+
+    private static final String MAJOR_VERDICT = "Needs a major release, but the target version allows only minor "
+        + "changes.";
+
+    @TempDir
+    Path dir;
+
+    private final MojoHarness harness = new MojoHarness();
+
+    /** The request the resolver got, if any. */
+    private final AtomicReference<ArtifactRequest> resolved = new AtomicReference<>();
+
+    /** The baseline JAR the resolver returns, or {@code null} to fail. */
+    private Path baselineJar;
+
+    /** The versions the resolver finds for a range, or {@code null} to fail. */
+    private List<String> rangeVersions = List.of();
+
+    /** The range request the resolver got, if any. */
+    private final AtomicReference<VersionRangeRequest> range = new AtomicReference<>();
+
+    /** The environment the Mojo sees instead of the real one. */
+    private final Map<String, String> environment = new HashMap<>();
+
+    /** What the Mojo prints to standard output. */
+    private final ByteArrayOutputStream console = new ByteArrayOutputStream();
+
+    private CheckMojo mojo;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        mojo = harness.prepare(new CheckMojo(resolver()), dir.resolve("plugin.xml"));
+        set(mojo, "session", new MavenSession(null, (RepositorySystemSession) null, new DefaultMavenExecutionRequest(),
+            new DefaultMavenExecutionResult()));
+        set(mojo, "outputDirectory", dir.resolve("out").toFile());
+        set(mojo, "failOnViolation", true);
+        set(mojo, "githubSummary", true);
+        // Never the real environment, so the tests behave the same on CI and never touch the CI job's summary.
+        mojo.environment = environment::get;
+        mojo.console = new PrintStream(console, true, StandardCharsets.UTF_8);
+    }
+
+    private RepositorySystem resolver() {
+        return (RepositorySystem) Proxy.newProxyInstance(RepositorySystem.class.getClassLoader(),
+            new Class<?>[] {
+                RepositorySystem.class }, (proxy, method, args) -> {
+                    if ("resolveVersionRange".equals(method.getName())) {
+                        return versions((VersionRangeRequest) args[1]);
+                    }
+                    if (!"resolveArtifact".equals(method.getName())) {
+                        throw new UnsupportedOperationException(method.getName());
+                    }
+                    ArtifactRequest request = (ArtifactRequest) args[1];
+                    resolved.set(request);
+                    if (baselineJar == null) {
+                        throw new ArtifactResolutionException(List.of(new ArtifactResult(request)));
+                    }
+                    return new ArtifactResult(request).setArtifact(request.getArtifact().setFile(baselineJar.toFile()));
+                });
+    }
+
+    private VersionRangeResult versions(VersionRangeRequest request) throws Exception {
+        range.set(request);
+        VersionRangeResult result = new VersionRangeResult(request);
+        if (rangeVersions == null) {
+            throw new VersionRangeResolutionException(result);
+        }
+        GenericVersionScheme scheme = new GenericVersionScheme();
+        for (String version : rangeVersions) {
+            result.addVersion(scheme.parseVersion(version));
+        }
+        return result;
+    }
+
+    private List<String> console() {
+        String out = console.toString(StandardCharsets.UTF_8);
+        return out.isEmpty() ? List.of() : List.of(out.split("\\R"));
+    }
+
+    private void localBaseline(String contract, String allowedLevel) throws IOException {
+        Path file = dir.resolve("baseline.txt");
+        Files.writeString(file, contract, StandardCharsets.UTF_8);
+        set(mojo, "baseline", file.toFile());
+        set(mojo, "allowedLevel", allowedLevel);
+    }
+
+    /** A release 1.0.0 JAR whose descriptor lacks {@code run.greeting}. */
+    private Path jar() throws IOException {
+        String descriptor = MojoHarness.DESCRIPTOR
+            .replaceAll("(?s)<parameter>\\s*<name>greeting.*?</parameter>", "")
+            .replaceAll("<greeting [^\n]*\n", "");
+        Path jar = dir.resolve("demo-maven-plugin-1.0.0.jar");
+        try (OutputStream out = Files.newOutputStream(jar); ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry("META-INF/maven/plugin.xml"));
+            zip.write(descriptor.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        return jar;
+    }
+
+    private String report(String extension) throws IOException {
+        return Files.readString(dir.resolve("out/pinkypromise-report." + extension));
+    }
+
+    @Test
+    void withoutBaselineDoesNothing() throws Exception {
+        mojo.execute();
+
+        assertThat(harness.lines("info")).singleElement().asString().startsWith("No baseline: ");
+        assertThat(dir.resolve("out")).doesNotExist();
+    }
+
+    @Test
+    void compatibleChangePassesAndWritesTheReports() throws Exception {
+        localBaseline(COMPATIBLE, "minor");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains("Plugin contract compared with baseline.txt: 1 change(s).",
+            "[minor] param run.greeting: added (new param)", "Needs: minor (allowed: minor).");
+        assertThat(harness.lines("error")).isEmpty();
+        assertThat(report("md")).contains("| minor | `param run.greeting: added` |");
+        assertThat(report("json")).contains("\"baseline\": \"baseline.txt\"", "\"violated\": false");
+    }
+
+    @Test
+    void breakingChangeFails() throws IOException {
+        localBaseline(BREAKING, "minor");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoFailureException.class)
+            .hasMessage("Plugin contract: " + MAJOR_VERDICT + " Revert the change, raise the target version, or add "
+                + "an <ignore> with a justification.");
+        assertThat(harness.lines("error")).contains(MAJOR_VERDICT)
+            .anyMatch(line -> line.startsWith("[major] param run.name: property changed from name to demo.name"));
+        assertThat(harness.lines("info")).anyMatch(line -> line.startsWith("[minor] param run.greeting: added"));
+        assertThat(report("json")).contains("\"violated\": true");
+    }
+
+    @Test
+    void breakingChangeOnlyWarnsWithoutFailOnViolation() throws Exception {
+        localBaseline(BREAKING, "minor");
+        set(mojo, "failOnViolation", false);
+
+        mojo.execute();
+
+        assertThat(harness.lines("warn")).singleElement().asString().startsWith("Plugin contract: " + MAJOR_VERDICT);
+    }
+
+    @Test
+    void ignoreAcceptsTheChangeAndUnusedIgnoresWarn() throws Exception {
+        localBaseline(BREAKING, "minor");
+        set(mojo, "ignores", List.of(new Ignore("run.name", "property", "Prefixed (#1)."),
+            new Ignore("run.other", null, "Unused."), new Ignore("run.greeting", "default", "Unused as well.")));
+
+        mojo.execute();
+
+        assertThat(harness.lines("info"))
+            .anyMatch(line -> line.endsWith(" - ignored: Prefixed (#1)."))
+            .contains("Needs: minor (allowed: minor).");
+        assertThat(harness.lines("warn")).containsExactly(
+            "Unused <ignore> run.other: no matching change; remove it.",
+            "Unused <ignore> run.greeting key default: no matching change; remove it.");
+    }
+
+    @Test
+    void invalidIgnoreIsAnError() {
+        set(mojo, "baselineVersion", "1.0.0");
+        set(mojo, "ignores", List.of(new Ignore("run.name", null, " ")));
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessageContaining("needs a <justification>");
+    }
+
+    @Test
+    void invalidBehaviorChangeIsAnError() {
+        set(mojo, "baselineVersion", "1.0.0");
+        set(mojo, "behaviorChanges", List.of(new BehaviorChange("run.name", null, "major", "Upper case.")));
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessageContaining("needs <since>");
+    }
+
+    @Test
+    void behaviorChangeCountsWithALocalBaseline() throws IOException {
+        localBaseline(COMPATIBLE, "minor");
+        set(mojo, "behaviorChanges", List.of(new BehaviorChange("run.name", "1.1.0", "major", "Upper case.")));
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoFailureException.class);
+        assertThat(harness.lines("warn")).containsExactly(
+            "Baseline version unknown; counting run.name since 1.1.0 (major): Upper case.");
+        assertThat(harness.lines("error")).contains("[major] param run.name: behavior changed: Upper case. "
+            + "(declared behavior change since 1.1.0)");
+    }
+
+    @Test
+    void resolvesTheBaselineVersion() throws Exception {
+        baselineJar = jar();
+        set(mojo, "baselineVersion", "1.0.0");
+        // Already in 1.0.0, so it does not count; the unknown subject only warns.
+        set(mojo, "behaviorChanges", List.of(new BehaviorChange("run.name", "1.0.0", "major", "Trims."),
+            new BehaviorChange("other", "0.9.0", "patch", "Unknown subject.")));
+
+        mojo.execute();
+
+        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.0.0");
+        assertThat(harness.lines("info")).contains("Plugin contract compared with 1.0.0: 1 change(s).",
+            "Needs: minor (allowed: minor).");
+        assertThat(harness.lines("warn")).containsExactly(
+            "<behaviorChange> of unknown goal or parameter 'other'; use 'plugin', a goal or goal.parameter.");
+        assertThat(harness.lines("debug")).anyMatch(line -> line.startsWith("Baseline dev.nichar.it:"))
+            .anyMatch(line -> line.startsWith("Already in the baseline: run.name since 1.0.0"));
+    }
+
+    @Test
+    void behaviorChangeSinceTheTargetCounts() throws IOException {
+        baselineJar = jar();
+        set(mojo, "baselineVersion", "1.0.0");
+        set(mojo, "behaviorChanges", List.of(new BehaviorChange("plugin", "1.1.0", "major", "Upper case.")));
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoFailureException.class);
+        assertThat(harness.lines("warn")).isEmpty();
+    }
+
+    @Test
+    void targetVersionSetsTheAllowedLevel() throws Exception {
+        baselineJar = jar();
+        set(mojo, "baselineVersion", "1.0.0");
+        set(mojo, "targetVersion", "1.0.1");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoFailureException.class)
+            .hasMessageContaining("Needs a minor release, but the target version allows only patch changes.");
+    }
+
+    @Test
+    void targetNotHigherThanTheBaselineIsAnError() {
+        set(mojo, "baselineVersion", "1.1.0");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class).hasMessage(
+            "The target version 1.1.0 is not higher than the baseline 1.1.0; set pinkypromise.targetVersion "
+                + "(e.g. 1.2.0) or pinkypromise.allowedLevel");
+    }
+
+    @Test
+    void unresolvableBaselineIsAnError() {
+        set(mojo, "baselineVersion", "0.9.0");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessageStartingWith("Cannot resolve the baseline dev.nichar.it:demo-maven-plugin:0.9.0. Offline, set "
+                + "pinkypromise.baseline");
+    }
+
+    @Test
+    void allowedLevelAndTargetVersionAreExclusive() throws IOException {
+        localBaseline(COMPATIBLE, "minor");
+        set(mojo, "targetVersion", "1.2.0");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessage("Set pinkypromise.allowedLevel or pinkypromise.targetVersion, not both");
+    }
+
+    @Test
+    void localBaselineNeedsAnAllowedLevel() throws IOException {
+        localBaseline(COMPATIBLE, null);
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessageStartingWith("With a local pinkypromise.baseline, set pinkypromise.allowedLevel");
+    }
+
+    @Test
+    void invalidAllowedLevelIsAnError() throws IOException {
+        localBaseline(COMPATIBLE, "huge");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessageEndingWith("; set pinkypromise.targetVersion (e.g. 1.2.0) or pinkypromise.allowedLevel");
+    }
+
+    @Test
+    void unreadableBaselineIsAnError() throws IOException {
+        localBaseline("not a contract\n", "minor");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessageStartingWith("Cannot read the baseline ");
+    }
+
+    @Test
+    void unwritableReportIsAnError() throws IOException {
+        localBaseline(COMPATIBLE, "minor");
+        Path file = Files.writeString(dir.resolve("file"), "");
+        set(mojo, "outputDirectory", file.toFile());
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessageStartingWith("Cannot write the report: ");
+    }
+
+    @Test
+    void missingDescriptorIsAnError() throws IOException {
+        localBaseline(COMPATIBLE, "minor");
+        Files.delete(dir.resolve("plugin.xml"));
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessageStartingWith("No plugin descriptor at ")
+            .hasMessageEndingWith("; run the goal after the process-classes phase, e.g. mvn verify");
+    }
+
+    @Test
+    void unparsableDescriptorIsAnError() throws IOException {
+        localBaseline(COMPATIBLE, "minor");
+        Files.writeString(dir.resolve("plugin.xml"), "<mojos/>");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessageContaining("Not a plugin descriptor");
+    }
+
+    @Test
+    void skipSkips() throws Exception {
+        localBaseline(BREAKING, "minor");
+        mojo.skip = true;
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).containsExactly("Skipped.");
+    }
+
+    @Test
+    void otherPackagingIsSkipped() throws Exception {
+        localBaseline(BREAKING, "minor");
+        mojo.project = MojoHarness.project("jar");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).containsExactly("Skipped: not a Maven plugin (packaging jar).");
+    }
+
+    @Test
+    void rangeSelectsTheHighestReleaseBelowTheTarget() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("0.9.0", "1.0.0", "1.0.1-rc1", "1.1.0-SNAPSHOT", "1.1.0");
+        set(mojo, "baselineVersion", " [0,) ");
+
+        mojo.execute();
+
+        assertThat(range.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:[0,)");
+        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.0.0");
+        assertThat(harness.lines("info")).contains("Baseline: 1.0.0, the highest release in [0,).",
+            "Plugin contract compared with 1.0.0: 1 change(s).", "Needs: minor (allowed: minor).");
+    }
+
+    @Test
+    void rangeWithAnAllowedLevelIsNotLimitedByTheTarget() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("1.0.0", "1.1.0");
+        set(mojo, "baselineVersion", "[1.0,)");
+        set(mojo, "allowedLevel", "minor");
+
+        mojo.execute();
+
+        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.1.0");
+    }
+
+    @Test
+    void rangeWithoutReleaseSkips() throws Exception {
+        rangeVersions = List.of("1.0.0-SNAPSHOT");
+        set(mojo, "baselineVersion", "(0.9,1.1)");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).containsExactly(
+            "No release in (0.9,1.1): nothing to compare before the first release of the line.");
+        assertThat(resolved.get()).isNull();
+        assertThat(dir.resolve("out")).doesNotExist();
+    }
+
+    @Test
+    void rangeWithOnlyNewerReleasesIsAnError() {
+        rangeVersions = List.of("1.1.0", "1.2.0");
+        set(mojo, "baselineVersion", "[1.1,)");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class).hasMessage(
+            "No release in [1.1,) is lower than the target version 1.1.0; set pinkypromise.targetVersion (e.g. 1.2.0) "
+                + "or pinkypromise.allowedLevel");
+    }
+
+    @Test
+    void unresolvableRangeIsAnError() {
+        rangeVersions = null;
+        set(mojo, "baselineVersion", "[1.0,)");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessageStartingWith("Cannot resolve the versions dev.nichar.it:demo-maven-plugin:[1.0,): ");
+    }
+
+    @Test
+    void rangeWithALocalBaselineIsAnError() throws IOException {
+        localBaseline(COMPATIBLE, "minor");
+        set(mojo, "baselineVersion", "[1.0,)");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class).hasMessage(
+            "pinkypromise.baselineVersion [1.0,) is a range; with a local pinkypromise.baseline, set the exact version "
+                + "or none");
+    }
+
+    @Test
+    void summaryIsAppendedOnGitHubActions() throws Exception {
+        localBaseline(COMPATIBLE, "minor");
+        Path summary = Files.writeString(dir.resolve("summary.md"), "# Earlier step\n");
+        environment.put("GITHUB_STEP_SUMMARY", summary.toString());
+
+        mojo.execute();
+
+        assertThat(Files.readString(summary)).startsWith("# Earlier step\n## Plugin contract\n")
+            .contains("| minor | `param run.greeting: added` |");
+    }
+
+    @Test
+    void summaryCanBeTurnedOff() throws Exception {
+        localBaseline(COMPATIBLE, "minor");
+        Path summary = Files.writeString(dir.resolve("summary.md"), "");
+        environment.put("GITHUB_STEP_SUMMARY", summary.toString());
+        set(mojo, "githubSummary", false);
+
+        mojo.execute();
+
+        assertThat(summary).isEmptyFile();
+    }
+
+    @Test
+    void violationIsAnnotatedAtItsContractLine() throws IOException {
+        localBaseline(BREAKING, "minor");
+        Path contract = Files.writeString(Files.createDirectories(dir.resolve("src/main/contract"))
+            .resolve("plugin-contract.txt"), "# Header\n"
+                + MojoHarness.CONTRACT);
+        set(mojo, "contractFile", contract.toFile());
+        environment.put("GITHUB_ACTIONS", "true");
+        environment.put("GITHUB_WORKSPACE", dir.toString());
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoFailureException.class);
+
+        assertThat(console()).containsExactly(
+            "::error title=Plugin contract::" + MAJOR_VERDICT,
+            "::error file=src/main/contract/plugin-contract.txt,line=5,title=Plugin contract (major)::param run.name: "
+                + "property changed from name to demo.name (builds that set -Dname are silently ignored)");
+    }
+
+    @Test
+    void violationIsAWarningWithoutFailOnViolation() throws Exception {
+        localBaseline(BREAKING, "minor");
+        set(mojo, "failOnViolation", false);
+        set(mojo, "githubAnnotations", true);
+
+        mojo.execute();
+
+        // No GITHUB_WORKSPACE, so no file.
+        assertThat(console()).containsExactly(
+            "::warning title=Plugin contract::" + MAJOR_VERDICT,
+            "::warning title=Plugin contract (major)::param run.name: property changed from name to demo.name "
+                + "(builds that set -Dname are silently ignored)");
+    }
+
+    @Test
+    void annotationWithoutTheEntryInTheContractFileHasNoFile() throws Exception {
+        localBaseline(BREAKING, "minor");
+        Path contract = Files.writeString(dir.resolve("plugin-contract.txt"), "plugin demo-maven-plugin\n");
+        set(mojo, "contractFile", contract.toFile());
+        set(mojo, "failOnViolation", false);
+        environment.put("GITHUB_ACTIONS", "true");
+        environment.put("GITHUB_WORKSPACE", dir.toString());
+
+        mojo.execute();
+
+        assertThat(console()).hasSize(2).last().asString().startsWith("::warning title=Plugin contract (major)::");
+    }
+
+    @Test
+    void contractFileOutsideTheWorkspaceIsNotAnnotated() throws Exception {
+        localBaseline(BREAKING, "minor");
+        Path contract = Files.writeString(dir.resolve("plugin-contract.txt"), MojoHarness.CONTRACT);
+        set(mojo, "contractFile", contract.toFile());
+        set(mojo, "failOnViolation", false);
+        environment.put("GITHUB_ACTIONS", "true");
+        environment.put("GITHUB_WORKSPACE", dir.resolve("elsewhere").toString());
+
+        mojo.execute();
+
+        assertThat(console()).hasSize(2).allMatch(line -> !line.contains("file="));
+    }
+
+    @Test
+    void unreadableContractFileIsNotAnnotated() throws Exception {
+        localBaseline(BREAKING, "minor");
+        Path contract = Files.write(dir.resolve("plugin-contract.txt"), new byte[] {
+            (byte) 0xFF, (byte) 0xFE });
+        set(mojo, "contractFile", contract.toFile());
+        set(mojo, "failOnViolation", false);
+        environment.put("GITHUB_ACTIONS", "true");
+        environment.put("GITHUB_WORKSPACE", dir.toString());
+
+        mojo.execute();
+
+        assertThat(console()).hasSize(2).allMatch(line -> !line.contains("file="));
+        assertThat(harness.lines("debug")).anyMatch(line -> line.contains(" for the annotations: "));
+    }
+
+    @Test
+    void annotationsNeedGitHubActionsOrTheParameter() throws Exception {
+        localBaseline(BREAKING, "minor");
+        set(mojo, "failOnViolation", false);
+
+        mojo.execute();
+        environment.put("GITHUB_ACTIONS", "true");
+        set(mojo, "githubAnnotations", false);
+        mojo.execute();
+
+        assertThat(console()).isEmpty();
+    }
+
+    @Test
+    void compatibleChangeIsNotAnnotated() throws Exception {
+        localBaseline(COMPATIBLE, "minor");
+        environment.put("GITHUB_ACTIONS", "true");
+
+        mojo.execute();
+
+        assertThat(console()).isEmpty();
+    }
+}

@@ -1,0 +1,5 @@
+# Committed before greeting was added and before the default of name changed.
+plugin greeter-maven-plugin goalPrefix=greeter requiredJavaVersion=17 requiredMavenVersion=3.6.3
+goal greet phase=validate requiresProject=true aggregator=false threadSafe=true
+param greet.name type=java.lang.String required=false property=greet.name default=Everyone
+param greet.skip type=boolean required=false property=greet.skip default=false

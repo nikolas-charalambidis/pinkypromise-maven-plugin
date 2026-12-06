@@ -1,0 +1,51 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ * Copyright 2026 Nikolas Charalambidis
+ */
+
+package dev.nichar.pinkypromise.compare;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+class VersionsTest {
+
+    @ParameterizedTest
+    @CsvSource({
+        "1.1.0, 1.1.1, PATCH",
+        "1.1.5, 1.2.0, MINOR",
+        "1.1.5, 2.0.0, MAJOR",
+        "1.1.0, 1.1.1-SNAPSHOT, PATCH",
+        "1.5.0, 1.6.0, MINOR",
+        "1.1, 1.2, MINOR",
+        "0.3.0, 0.3.1, MINOR",
+        "0.3.0, 0.4.0, MAJOR",
+        "0.3.0, 1.0.0, MAJOR" })
+    void allowedLevel(String baseline, String target, Level expected) {
+        assertThat(Versions.allowedLevel(baseline, target)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "1.1.0, 1.1.0", "1.1.0, 1.0.9", "1.1.0, 0.0.0-SNAPSHOT" })
+    void targetMustBeHigher(String baseline, String target) {
+        assertThatThrownBy(() -> Versions.allowedLevel(baseline, target)).hasMessageContaining("not higher");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "3.6.3, 3.9.0, -1", "3.9, 3.9.0, 0", "4.0.0-rc-4, 3.9.9, 1", "3.10.0, 3.9.0, 1" })
+    void compare(String a, String b, int sign) {
+        assertThat(Integer.signum(Versions.compare(a, b))).isEqualTo(sign);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "1.8, 8, 0", "1.8, 11, -1", "17, 1.8, 1", "11, 17, -1" })
+    void compareJava(String a, String b, int sign) {
+        assertThat(Integer.signum(Versions.compareJava(a, b))).isEqualTo(sign);
+    }
+}

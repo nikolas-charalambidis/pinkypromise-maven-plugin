@@ -1,0 +1,7 @@
+# Plugin contract of greeter-maven-plugin, generated from META-INF/maven/plugin.xml. Do not edit.
+# Regenerate with: mvn process-classes pinkypromise:dump
+plugin greeter-maven-plugin goalPrefix=greeter requiredJavaVersion=17 requiredMavenVersion=3.6.3
+goal greet phase=validate requiresProject=true aggregator=false threadSafe=true
+param greet.greeting type=java.lang.String required=false property=greet.greeting default=Hello
+param greet.name type=java.lang.String required=false property=greet.name default=World
+param greet.skip type=boolean required=false property=greet.skip default=false

@@ -1,0 +1,50 @@
+name: Wrong SemVer level
+description: A contract change was classified at the wrong level (patch, minor or major), or was not reported.
+labels: [ "bug" ]
+body:
+  - type: textarea
+    id: change
+    attributes:
+      label: The change
+      description: The contract lines before and after, from `plugin-contract.txt` (`pinkypromise:dump`) or from the report, or the `plugin.xml` excerpts.
+      placeholder: |
+        - param scan.threads type=int required=false property=threads default=4
+        + param scan.threads type=java.lang.Integer required=false property=threads default=4
+      render: diff
+    validations:
+      required: true
+  - type: dropdown
+    id: reported
+    attributes:
+      label: Reported level
+      options:
+        - Not reported
+        - patch
+        - minor
+        - major
+    validations:
+      required: true
+  - type: dropdown
+    id: expected
+    attributes:
+      label: Expected level
+      options:
+        - No change
+        - patch
+        - minor
+        - major
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why?
+      description: Which existing builds keep working or break with this change (POM configuration, `-D` property, goal binding).
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions (optional)
+      description: Plugin, Maven and Java versions, if you know them (`mvn -v`).
+      placeholder: "plugin 1.0.0, Maven 3.9.12, Java 17"

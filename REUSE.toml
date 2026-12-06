@@ -1,0 +1,12 @@
+# REUSE (https://reuse.software) licensing information for files without their own SPDX header.
+# Java files carry the header from license.header (enforced by Spotless); with "closest", a file's own header wins.
+# Checked in CI by the "REUSE Compliance" job in build.yaml; run locally with `reuse lint`.
+version = 1
+SPDX-PackageName = "pinkypromise-maven-plugin"
+SPDX-PackageDownloadLocation = "https://github.com/nikolas-charalambidis/pinkypromise-maven-plugin"
+
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Nikolas Charalambidis"
+SPDX-License-Identifier = "Apache-2.0"

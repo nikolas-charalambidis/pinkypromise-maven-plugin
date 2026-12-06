@@ -1,0 +1,192 @@
+name: Build
+
+on:
+  push:
+    branches: [ master, 'release/**' ]
+  pull_request:
+    branches: [ master, 'release/**' ]
+  workflow_dispatch: # Manual trigger.
+
+# Read-only: every job builds pull request code, and nothing is published from here.
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI / Verify
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10 # Normally 2-3 min
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # Nothing is pushed; keep the token out of .git/config.
+
+      - name: Setup Java 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0 # zizmor: ignore[cache-poisoning] PR caches are scoped to the PR ref and never restored on master or release/**
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'maven'
+
+      # Unit tests (JaCoCo), the itf integration tests, Spotless, PMD + CPD, the JaCoCo check and the facepalm secret
+      # scan. Maven fails fast, so the first broken gate stops the job.
+      - name: Build & Verify
+        run: mvn -B clean verify
+
+      # The integration tests run the plugin in forked Maven builds; each build's own log is in its test directory.
+      - name: Upload Integration Test Logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: it-logs-ci
+          path: target/maven-it/**/mvn-*.log
+          retention-days: 7
+
+      # Dogfooding: the committed contract (src/main/contract/plugin-contract.txt) must match the built plugin, so
+      # every change to goals, parameters, -D properties, types or defaults shows up as a reviewed diff. The plugin
+      # cannot be declared in its own pom.xml, so it is installed (the gates already ran above) and run by coordinates.
+      # The "SemVer" workflow compares the contract with the latest release.
+      - name: Install the Plugin
+        run: mvn -B -ntp install -DskipTests -Dspotless.check.skip -Dpmd.skip -Dcpd.skip -Djacoco.skip -DskipITs -Dfacepalm.skip
+
+      - name: Plugin Contract Up to Date
+        run: |
+          if ! mvn -B -ntp dev.nichar:pinkypromise-maven-plugin:0.0.0-SNAPSHOT:verify-dump; then
+            echo "::error file=src/main/contract/plugin-contract.txt,title=Plugin contract::Stale; regenerate it with: mvn dev.nichar:pinkypromise-maven-plugin:0.0.0-SNAPSHOT:dump (after mvn install -DskipTests)"
+            exit 1
+          fi
+
+  # Compatibility matrix: unit tests on each JDK, and the integration tests (the goals in forked Maven builds) on each
+  # supported Maven. Separate from "ci", so the required check name stays stable.
+  # All combinations run in parallel with each other and with "ci" (no "needs"); fail-fast is off so each one reports.
+  # The build itself needs Maven 3.9+ (enforcer), so it always runs on BUILD_MAVEN; -Dits.maven.home points the
+  # integration tests at the Maven under test.
+  compat:
+    name: Compat / JDK ${{ matrix.java }}, Maven ${{ matrix.maven }}, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30 # Normally 5-10 min; Windows is the slowest
+    # Maven 4 is a release candidate: its jobs may not fail the run until 4.0.0 is GA. Then pin the GA version and its
+    # SHA-512 below, and remove this line.
+    continue-on-error: ${{ startsWith(matrix.maven, '4.') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-26.04 ]
+        java: [ '17', '21', '25' ]
+        maven: [ '3.6.3', '3.9.16', '4.0.0-rc-7' ]
+        # The "ci" job already runs this verify on JDK 17 with Maven 3.9 on Ubuntu.
+        exclude:
+          - os: ubuntu-26.04
+            java: '17'
+            maven: '3.9.16'
+        include:
+          - os: windows-latest
+            java: '17'
+            maven: '3.9.16'
+          - os: macos-latest
+            java: '17'
+            maven: '3.9.16'
+    env:
+      BUILD_MAVEN: '3.9.16'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # Nothing is pushed; keep the token out of .git/config.
+
+      - name: Setup Java ${{ matrix.java }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0 # zizmor: ignore[cache-poisoning] PR caches are scoped to the PR ref and never restored on master or release/**
+        with:
+          distribution: 'temurin'
+          java-version: ${{ matrix.java }}
+          cache: 'maven'
+
+      # The parallel matrix can hit Maven Central's rate limit (HTTP 429) when every job downloads the distributions.
+      # A restored archive is checked against the pinned SHA-512 like a downloaded one, so the cache cannot inject
+      # another Maven.
+      - name: Cache Maven Distributions
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning] every restored archive is verified against the pinned SHA-512 before use
+        with:
+          path: ${{ runner.temp }}/maven-dist
+          key: maven-dist-${{ runner.os }}-${{ env.BUILD_MAVEN }}-${{ matrix.maven }}
+
+      # Downloads the pinned Maven distributions (unless cached) and checks them against the SHA-512 below
+      # (equal to the published apache-maven-<version>-bin.tar.gz.sha512).
+      - name: Install Maven ${{ matrix.maven }} (and ${{ env.BUILD_MAVEN }} to build)
+        env:
+          TARGET_MAVEN: ${{ matrix.maven }}
+        run: |
+          # A function, not an associative array: macOS runners ship bash 3.2.
+          sha512_of() {
+            case "$1" in
+              3.6.3) echo c35a1803a6e70a126e80b2b3ae33eed961f83ed74d18fcd16909b2d44d7dada3203f1ffe726c17ef8dcca2dcaa9fca676987befeadc9b9f759967a8cb77181c0 ;;
+              3.9.16) echo 831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6 ;;
+              4.0.0-rc-7) echo 17b886c0ffb7ec225e514afa8179b3143d855d196cfbb4607ece6272a9b4f51501a389438ab6841b393a4b1391a1b714f07f450daba1951f53f732b400338184 ;;
+              *) echo "::error::No SHA-512 pinned for Maven $1" >&2; return 1 ;;
+            esac
+          }
+          TEMP=$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")
+          TOOLS="$TEMP/maven"
+          DIST="$TEMP/maven-dist" # Cached by the previous step
+          mkdir -p "$TOOLS" "$DIST"
+          for v in "$BUILD_MAVEN" "$TARGET_MAVEN"; do
+            [ -d "$TOOLS/apache-maven-$v" ] && continue
+            name="apache-maven-$v-bin.tar.gz"
+            archive="$DIST/$name"
+            if [ -f "$archive" ]; then
+              echo "Maven $v: using the cached archive."
+            else
+              # A fixed 20 s delay outlasts a short rate-limit window, unlike curl's default 1-16 s backoff.
+              # If Maven Central still refuses, the Apache archive serves the same file (same SHA-512).
+              curl -fsSL --retry 6 --retry-delay 20 --retry-max-time 300 -o "$archive" \
+                "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/$v/$name" \
+              || curl -fsSL --retry 6 --retry-delay 20 --retry-max-time 300 -o "$archive" \
+                "https://archive.apache.org/dist/maven/maven-${v%%.*}/$v/binaries/$name"
+            fi
+            expected=$(sha512_of "$v")
+            actual=$( (sha512sum "$archive" 2>/dev/null || shasum -a 512 "$archive") | cut -d' ' -f1)
+            if [ "$actual" != "$expected" ]; then
+              rm -f "$archive"
+              echo "::error::SHA-512 mismatch for Maven $v: $actual"
+              exit 1
+            fi
+            tar -xzf "$archive" -C "$TOOLS"
+          done
+          # The integration tests start Maven from Java, which needs a native path on Windows.
+          TARGET_HOME="$TOOLS/apache-maven-$TARGET_MAVEN"
+          {
+            echo "BUILD_MVN=$TOOLS/apache-maven-$BUILD_MAVEN/bin/mvn"
+            echo "TARGET_HOME=$(cygpath -w "$TARGET_HOME" 2>/dev/null || echo "$TARGET_HOME")"
+          } >> "$GITHUB_ENV"
+          "$TARGET_HOME/bin/mvn" -v
+
+      - name: Verify (unit tests and integration tests on Maven ${{ matrix.maven }})
+        run: '"$BUILD_MVN" -B -ntp verify -Dits.maven.home="$TARGET_HOME"'
+
+      # The integration tests run the plugin in forked Maven builds; each build's own log is in its test directory.
+      - name: Upload Integration Test Logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: it-logs-${{ matrix.os }}-jdk${{ matrix.java }}-maven${{ matrix.maven }}
+          path: target/maven-it/**/mvn-*.log
+          retention-days: 7
+
+  # REUSE: every tracked file must have copyright and license information, from its own SPDX header (Java files, see
+  # license.header) or from REUSE.toml, and every license used must have its text in LICENSES/.
+  reuse:
+    name: REUSE Compliance
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5 # Normally under 1 min
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # Nothing is pushed; keep the token out of .git/config.
+
+      - name: REUSE Lint
+        uses: fsfe/reuse-action@676e2d560c9a403aa252096d99fcab3e1132b0f5 # v6.0.0

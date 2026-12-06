@@ -1,0 +1,382 @@
+name: Release & Deploy
+
+# The version is never stored in pom.xml (it holds the ${revision} placeholder).
+# It is derived from the latest vX.Y.Z tag reachable from the selected branch, bumped by the chosen type,
+# passed to Maven as -Drevision, and recorded only as a git tag. No commits are pushed back.
+# Run it from the branch you want to release (master or release/X.Y.x) via the "Use workflow from" selector.
+#
+# Recovery: the tag is pushed right after the upload to Maven Central. If a later step fails (provenance, GitHub
+# Release, docs PR), use "Re-run jobs" on the failed run, or run the workflow again on the same branch while its head
+# is still the released commit. The run sees that the commit is already tagged vX.Y.Z and resumes that release: it
+# ignores the bump type, uploads nothing to Central, pushes no tag, rebuilds and signs the same reproducible jars, and
+# runs only the remaining steps. An existing GitHub Release is kept. A failure before the tag push uploaded nothing
+# or left an unpublished deployment: drop it in the Central Portal, then re-run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump_type:
+        description: 'Type of version bump'
+        required: true
+        default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+# Only one release at a time: concurrent runs would compute the same version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+# Read-only by default; write access is granted on the job that needs it (OpenSSF Scorecard Token-Permissions).
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Automate Release and Tag
+    permissions:
+      contents: write     # Push the release tag and create the GitHub Release
+      id-token: write     # Sign the build provenance attestation (Sigstore)
+      attestations: write # Store the attestation on GitHub
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30 # Normally 1-3 min; more than usual because Maven Central validation of the upload can take a while
+    steps:
+      # Secrets never coexist with test execution: tests run first without any credentials, GPG key or persisted
+      # git token; the signing key and Central credentials are installed only afterwards, and the deploy skips tests.
+      - name: Checkout Source Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Fetches all history and tags so the latest release tag can be found
+          persist-credentials: false # The token is passed to the tag push only, not stored in .git/config.
+
+      # No Maven cache: the release job must not restore a ~/.m2 shared with pull request builds before it imports
+      # the signing key and uploads to Central. Resolving the dependencies afresh costs about a minute per release.
+      - name: Setup Java 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Configure Git Bot User
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # Step 1: Derive the release version from the latest reachable tag and the chosen bump type
+      - name: Calculate Release Version
+        id: release_version
+        env:
+          BUMP: ${{ github.event.inputs.bump_type }}
+        run: |
+          # Releases come only from master (minor/major) and release/X.Y.x (patch). A patch from master would
+          # publish the next minor's code under the maintenance line's next version and block that line forever,
+          # because v* tags are immutable.
+          BRANCH="${GITHUB_REF_NAME}"
+          if [[ "$BRANCH" == "master" ]]; then
+            if [[ "$BUMP" == "patch" ]]; then
+              echo "::error::Patch releases come from release/X.Y.x branches. Use minor or major on master."
+              exit 1
+            fi
+          elif [[ ! "$BRANCH" =~ ^release/[0-9]+\.[0-9]+\.x$ ]]; then
+            echo "::error::Releases run only from master or release/X.Y.x, not from $BRANCH."
+            exit 1
+          fi
+
+          # Only strict vX.Y.Z tags count. A glob such as v[0-9]*.[0-9]*.[0-9]* also matches valid tag names like
+          # "v1.0.5$h{...}", and tag-derived values reach bash arithmetic below and perl in the docs step.
+          strict_tags() { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; }
+
+          # Resume: if the checked-out commit is already tagged, a previous run published it and failed after the tag
+          # push. Deriving the version from that tag would bump again and upload a second Central deployment.
+          HEAD_TAG=$(git tag --points-at HEAD | strict_tags | sort -V | tail -1)
+          if [[ -n "$HEAD_TAG" ]]; then
+            RESUME=true
+            VERSION="${HEAD_TAG#v}"
+            LAST_TAG=$({ git tag --merged 'HEAD^' 2>/dev/null || true; } | strict_tags | sort -V | tail -1)
+            LAST_TAG="${LAST_TAG:-v0.0.0}"
+            echo "::notice::HEAD is already tagged $HEAD_TAG: resuming the release of $VERSION. The bump type is ignored and nothing is uploaded again."
+          else
+            RESUME=false
+            # The highest strict tag reachable from HEAD (git describe would accept any name matching its glob).
+            LAST_TAG=$(git tag --merged HEAD | strict_tags | sort -V | tail -1)
+            LAST_TAG="${LAST_TAG:-v0.0.0}"
+            IFS=. read -r MAJOR MINOR PATCH <<< "${LAST_TAG#v}"
+
+            case "$BUMP" in
+              major) VERSION="$((MAJOR + 1)).0.0" ;;
+              minor) VERSION="${MAJOR}.$((MINOR + 1)).0" ;;
+              *)     VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))" ;;
+            esac
+          fi
+
+          # Defense in depth: the version is used in later steps, so it must be plain digits and dots.
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release version '$VERSION' is not of the form X.Y.Z."
+            exit 1
+          fi
+
+          # A release/X.Y.x branch may only publish X.Y.* versions.
+          if [[ "$BRANCH" =~ ^release/([0-9]+)\.([0-9]+)\.x$ ]]; then
+            LINE="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+            if [[ "$VERSION" != "$LINE".* ]]; then
+              echo "::error::Version $VERSION does not belong to branch $BRANCH (expected $LINE.*). Use a patch bump."
+              exit 1
+            fi
+          fi
+
+          # On another commit, an existing tag means the version is taken (v* tags are immutable).
+          if [[ "$RESUME" == "false" ]] && git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "::error::Tag v$VERSION already exists on another commit."
+            exit 1
+          fi
+
+          # Commit time in UTC for reproducible builds (project.build.outputTimestamp).
+          TIMESTAMP=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ)
+
+          {
+            echo "version=$VERSION"
+            echo "last_tag=$LAST_TAG"
+            echo "timestamp=$TIMESTAMP"
+            echo "resume=$RESUME"
+          } >> "$GITHUB_OUTPUT"
+          echo "Last tag: $LAST_TAG, release version: $VERSION, output timestamp: $TIMESTAMP, resume: $RESUME"
+
+      # Step 2: Build and run all tests and quality gates without any secrets in the environment.
+      # The release profile also builds the sources and javadoc jars and the SBOM here (signing skipped).
+      # Step outputs reach the shell through env, never through ${{ }} inside run (no script injection).
+      - name: Build and Verify
+        env:
+          VERSION: ${{ steps.release_version.outputs.version }}
+          TIMESTAMP: ${{ steps.release_version.outputs.timestamp }}
+        run: >-
+          mvn -B -P release clean verify -Dgpg.skip
+          -Drevision="$VERSION"
+          -Dproject.build.outputTimestamp="$TIMESTAMP"
+
+      # Writes <server id="central"> into settings.xml (credentials read from the env vars below at build time)
+      # and imports the GPG signing key into the runner's keyring, only after the tests have run.
+      - name: Setup Maven Central Credentials & GPG Key
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          server-id: central
+          server-username: CENTRAL_TOKEN_USERNAME
+          server-password: CENTRAL_TOKEN_PASSWORD
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+
+      # Signed annotated tag, created locally before the upload, so a signing failure stops the release before
+      # anything is published. Signed with the release key imported above, the same key as the .asc files. The tagger
+      # is the key's user ID: GitHub shows the tag as Verified when that public key is on the maintainer's account.
+      # The passphrase reaches gpg through a file readable only by the runner user, never on a command line.
+      - name: Create Signed Release Tag
+        if: steps.release_version.outputs.resume == 'false'
+        env:
+          VERSION: ${{ steps.release_version.outputs.version }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          KEYS=$(gpg --batch --list-secret-keys --with-colons)
+          KEY=$(awk -F: '/^fpr/ {print $10; exit}' <<< "$KEYS")
+          USER_ID=$(awk -F: '/^uid/ {print $10; exit}' <<< "$KEYS")
+          if [[ -z "$KEY" || "$USER_ID" != *"<"*">"* ]]; then
+            echo "::error::No release signing key with an e-mail user ID was imported."
+            exit 1
+          fi
+          GIT_COMMITTER_NAME=$(sed -E 's/ *(\([^)]*\))? *<.*//' <<< "$USER_ID")
+          GIT_COMMITTER_EMAIL=$(sed -E 's/.*<([^>]+)>.*/\1/' <<< "$USER_ID")
+          export GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
+
+          export GPG_PASSFILE="$RUNNER_TEMP/gpg-passphrase"
+          trap 'rm -f "$GPG_PASSFILE"' EXIT
+          (umask 077 && printf '%s' "$GPG_PASSPHRASE" > "$GPG_PASSFILE")
+          SIGNER="$RUNNER_TEMP/gpg-loopback"
+          # Quoted heredoc: $GPG_PASSFILE expands when git runs the wrapper, not here.
+          cat > "$SIGNER" <<'EOF'
+          #!/bin/sh
+          exec gpg --batch --pinentry-mode loopback --passphrase-file "$GPG_PASSFILE" "$@"
+          EOF
+          chmod 700 "$SIGNER"
+
+          git -c gpg.program="$SIGNER" tag -s -u "$KEY" "v$VERSION" -m "Release v$VERSION"
+          git tag -v "v$VERSION"
+
+      # Step 3: Sign and upload to the Maven Central Portal (primary). Tests already passed in step 2.
+      - name: Sign and Publish to Maven Central
+        if: steps.release_version.outputs.resume == 'false'
+        run: >-
+          mvn -B -P release,central deploy -DskipTests
+          -Drevision="$VERSION"
+          -Dproject.build.outputTimestamp="$TIMESTAMP"
+        env:
+          VERSION: ${{ steps.release_version.outputs.version }}
+          TIMESTAMP: ${{ steps.release_version.outputs.timestamp }}
+          CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+          CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+
+      # Step 4: Push only the signed tag created above (token passed to this command only).
+      # Right after the upload, so every later failure leaves the tag that lets a re-run resume this release.
+      - name: Push Release Tag
+        if: steps.release_version.outputs.resume == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.release_version.outputs.version }}
+        run: |
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "v$VERSION"
+
+      # Resume only: sign the rebuilt jars for the GitHub Release without uploading them again. The build is
+      # reproducible (same commit and outputTimestamp), so the jars match the ones published to Central.
+      - name: Sign Release Artifacts (resume)
+        if: steps.release_version.outputs.resume == 'true'
+        run: >-
+          mvn -B -P release verify -DskipTests
+          -Drevision="$VERSION"
+          -Dproject.build.outputTimestamp="$TIMESTAMP"
+        env:
+          VERSION: ${{ steps.release_version.outputs.version }}
+          TIMESTAMP: ${{ steps.release_version.outputs.timestamp }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+
+      # SLSA build provenance for the released jars and POM: records which workflow, commit and runner built them.
+      # The POM is target/<artifact>-<version>.pom: the gpg plugin copies the published (flattened) POM there and
+      # signs that copy, so it is exactly the file next to its .asc.
+      # Stored as a GitHub attestation and attached to the GitHub Release (*.intoto.jsonl).
+      # Verify with: gh attestation verify <jar> --repo nikolas-charalambidis/pinkypromise-maven-plugin
+      - name: Attest Build Provenance
+        id: provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            target/pinkypromise-maven-plugin-${{ steps.release_version.outputs.version }}*.jar
+            target/pinkypromise-maven-plugin-${{ steps.release_version.outputs.version }}.pom
+            target/pinkypromise-maven-plugin-${{ steps.release_version.outputs.version }}-cyclonedx.json
+            target/pinkypromise-maven-plugin-${{ steps.release_version.outputs.version }}-cyclonedx.xml
+
+      # Step 5: GitHub Release with notes generated from merged PRs since the previous tag on this branch, plus the signed artifacts.
+      # Only the highest version is marked "latest", so a patch release on release/X.Y.x does not hide a newer master release.
+      - name: Create GitHub Release
+        id: github_release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.release_version.outputs.version }}
+          LAST_TAG: ${{ steps.release_version.outputs.last_tag }}
+          TIMESTAMP: ${{ steps.release_version.outputs.timestamp }}
+          PROVENANCE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          P="target/pinkypromise-maven-plugin-$VERSION"
+          cp "$PROVENANCE" "$P.intoto.jsonl"
+          # The jars (plugin, sources, javadoc), the published POM, the SBOM, their signatures and the provenance.
+          FILES=("$P"*.jar "$P.pom" "$P-cyclonedx.json" "$P-cyclonedx.xml" "$P"*.asc "$P.intoto.jsonl")
+          for f in "${FILES[@]}"; do test -s "$f"; done
+          HIGHEST=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          LATEST=$([ "$HIGHEST" = "v$VERSION" ] && echo true || echo false)
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+          # Resume without replacing published files: upload only the missing ones. The jars and the POM are
+          # reproducible, so a published one must equal the rebuilt one; otherwise refuse to mix assets of two builds.
+          # Signatures and the provenance bundle differ between runs while covering the same bytes.
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            ASSETS=$(gh release view "v$VERSION" --json assets --jq '.assets[].name')
+            EXISTING=$(mktemp -d)
+            trap 'rm -rf "$EXISTING"' EXIT # Only the directory created by mktemp above.
+            MISSING=()
+            for f in "${FILES[@]}"; do
+              asset="${f##*/}"
+              if ! grep -Fxq "$asset" <<< "$ASSETS"; then
+                MISSING+=("$f")
+              elif [[ "$asset" == *.jar || "$asset" == *.pom ]]; then
+                gh release download "v$VERSION" --pattern "$asset" --dir "$EXISTING"
+                if ! cmp -s "$EXISTING/$asset" "$f"; then
+                  echo "::error::Published $asset differs from the rebuilt artifact; refusing to mix release assets."
+                  exit 1
+                fi
+              fi
+            done
+            if (( ${#MISSING[@]} )); then
+              gh release upload "v$VERSION" "${MISSING[@]}"
+            fi
+            exit 0
+          fi
+          START=()
+          if [ "$LAST_TAG" != "v0.0.0" ]; then START=(--notes-start-tag "$LAST_TAG"); fi
+          # Byte-for-byte reproduction needs the same JDK patch version (javadoc bundles JDK-specific resources).
+          JDK=$(java -XshowSettings:properties -version 2>&1 | awk -F' = ' '/java.vendor.version/ {v=$2} /java.runtime.version/ {r=$2} END {print (v != "" ? v : r)}')
+          # --target records the released branch; without it, GitHub shows the default branch (master) as the target.
+          gh release create "v$VERSION" --verify-tag --target "$GITHUB_REF_NAME" --title "$VERSION" --generate-notes \
+            "${START[@]}" --latest="$LATEST" \
+            --notes "Built with JDK $JDK and \`-Dproject.build.outputTimestamp=$TIMESTAMP\`." \
+            "${FILES[@]}"
+
+      # Step 6: Propose the new version in the README usage snippet, and the release notes in CHANGELOG.md if it exists.
+      # Only for the highest version, so a patch on an older line (e.g. 1.0.3 after 1.1.0) leaves master alone.
+      # The PR targets master directly (forward.yaml is not involved). Merge it after publishing the deployment in the
+      # Maven Central Portal, so the documentation never points to an unpublished version.
+      # The GitHub App token (the forward bot) is used because pull requests opened with GITHUB_TOKEN do not trigger
+      # build.yaml, whose check is required on master.
+      - name: Create GitHub App Token
+        id: app-token
+        if: steps.github_release.outputs.latest == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.FORWARD_APP_ID }}
+          private-key: ${{ secrets.FORWARD_APP_PRIVATE_KEY }}
+          # Only what the documentation PR needs, not every permission of the installation.
+          permission-contents: write      # Push the docs/version-X.Y.Z branch
+          permission-pull-requests: write # Open the PR
+
+      - name: Open Documentation Version PR
+        if: steps.github_release.outputs.latest == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          SLUG: ${{ steps.app-token.outputs.app-slug }}
+          VERSION: ${{ steps.release_version.outputs.version }}
+        run: |
+          set -euo pipefail
+          BRANCH="docs/version-$VERSION"
+          USER_ID=$(gh api "/users/${SLUG}[bot]" --jq .id)
+          git config user.name "${SLUG}[bot]"
+          git config user.email "${USER_ID}+${SLUG}[bot]@users.noreply.github.com"
+
+          git fetch origin master
+          git checkout -B "$BRANCH" origin/master
+          # Replace only the version that directly follows this plugin's artifactId (the first release replaces the
+          # ${pinkypromise.version} placeholder). The version comes from the environment, so it is data, never perl code.
+          perl -0pi -e 's#(<artifactId>pinkypromise-maven-plugin</artifactId>\s*<version>)[^<]+(</version>)#${1}$ENV{VERSION}${2}#g' README.md
+          # CHANGELOG.md, if the repository has one: the release notes of this version as a new section below the
+          # marker, newest first. The notes are read from a file, so pull request titles are data, never awk or shell code.
+          if [ -f CHANGELOG.md ] && ! grep -qF "## [$VERSION]" CHANGELOG.md; then
+            NOTES="$RUNNER_TEMP/release-notes.md"
+            gh release view "v$VERSION" --json body --jq .body \
+              | sed -e '/^Built with JDK /d' -e "/^## What's Changed/d" -e 's/^## /### /' \
+              | sed -e '/./,$!d' > "$NOTES"
+            HEADING="## [$VERSION](https://github.com/${GITHUB_REPOSITORY}/releases/tag/v$VERSION) - $(date -u +%F)"
+            awk -v heading="$HEADING" -v notes="$NOTES" '
+              { print }
+              /^<!-- The release workflow inserts each new release below this line\. -->$/ {
+                print ""; print heading; print ""
+                while ((getline line < notes) > 0) print line
+              }' CHANGELOG.md > "$RUNNER_TEMP/CHANGELOG.md"
+            mv "$RUNNER_TEMP/CHANGELOG.md" CHANGELOG.md
+          fi
+          if git diff --quiet; then
+            echo "Documentation already uses $VERSION."
+            exit 0
+          fi
+          git commit -am "docs: use version $VERSION"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
+
+          if [ -n "$(gh pr list --head "$BRANCH" --base master --state open --json number --jq '.[0].number // empty')" ]; then
+            echo "Pull request for $BRANCH already open; branch updated."
+            exit 0
+          fi
+          gh pr create --base master --head "$BRANCH" --title "docs: use version $VERSION" --body "$(cat <<EOF2
+          Updates the plugin version in the README usage snippet to \`$VERSION\` (released by the release workflow), and adds the release notes of $VERSION to \`CHANGELOG.md\` if the repository has one.
+
+          **Merge only after the $VERSION deployment is published in the [Maven Central Portal](https://central.sonatype.com/publishing/deployments)**, so the documentation never points to an unpublished version and the SemVer workflow can resolve the baseline. Check: https://repo1.maven.org/maven2/dev/nichar/pinkypromise-maven-plugin/$VERSION/
+          EOF2
+          )"

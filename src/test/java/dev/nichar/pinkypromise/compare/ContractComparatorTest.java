@@ -1,0 +1,176 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ * Copyright 2026 Nikolas Charalambidis
+ */
+
+package dev.nichar.pinkypromise.compare;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.nichar.pinkypromise.Ignore;
+import dev.nichar.pinkypromise.contract.ContractFormat;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+class ContractComparatorTest {
+
+    private static final String BASE = """
+                                       plugin demo goalPrefix=demo requiredJavaVersion=17 requiredMavenVersion=3.6.3
+                                       goal run phase=verify requiresProject=true aggregator=false threadSafe=true
+                                       param run.skip type=boolean required=false property=demo.skip default=false
+                                       """;
+
+    private static List<Change> compare(String before, String after, Ignore... ignores) {
+        return ContractComparator.compare(ContractFormat.parse(before), ContractFormat.parse(after),
+            List.of(ignores));
+    }
+
+    private static Level level(String before, String after) {
+        return ContractComparator.level(compare(before, after));
+    }
+
+    @Test
+    void noChange() {
+        assertThat(compare(BASE, BASE)).isEmpty();
+        assertThat(level(BASE, BASE)).isEqualTo(Level.NONE);
+    }
+
+    @Test
+    void ignoresOrder() {
+        String reordered = """
+                           param run.skip type=boolean required=false property=demo.skip default=false
+                           plugin demo goalPrefix=demo requiredJavaVersion=17 requiredMavenVersion=3.6.3
+                           goal run phase=verify requiresProject=true aggregator=false threadSafe=true
+                           """;
+
+        assertThat(compare(BASE, reordered)).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0} -> {1}: {2}")
+    @CsvSource(delimiter = '|', value = {
+        // Parameters.
+        "param run.skip type=boolean required=false property=demo.skip default=false"
+            + "|param run.skip type=java.lang.Boolean required=false property=demo.skip default=false|PATCH",
+        "param run.skip type=boolean required=false property=demo.skip default=false"
+            + "|param run.skip type=java.lang.String required=false property=demo.skip default=false|MAJOR",
+        "param run.skip type=boolean required=false property=demo.skip default=false"
+            + "|param run.skip type=boolean required=true property=demo.skip default=false|MAJOR",
+        "param run.skip type=boolean required=true property=demo.skip default=false"
+            + "|param run.skip type=boolean required=false property=demo.skip default=false|MINOR",
+        "param run.skip type=boolean required=false property=demo.skip default=false"
+            + "|param run.skip type=boolean required=false property=skip default=false|MAJOR",
+        "param run.skip type=boolean required=false property=demo.skip default=false"
+            + "|param run.skip type=boolean required=false default=false|MAJOR",
+        "param run.skip type=boolean required=false default=false"
+            + "|param run.skip type=boolean required=false property=demo.skip default=false|MINOR",
+        "param run.skip type=boolean required=false property=demo.skip default=false"
+            + "|param run.skip type=boolean required=false property=demo.skip default=true|MAJOR",
+        "param run.skip type=boolean required=false property=demo.skip"
+            + "|param run.skip type=boolean required=false property=demo.skip default=true|MAJOR",
+        "param run.skip type=boolean required=false property=demo.skip default=false"
+            + "|param run.skip alias=noop type=boolean required=false property=demo.skip default=false|MINOR",
+        "param run.skip alias=noop type=boolean required=false property=demo.skip default=false"
+            + "|param run.skip type=boolean required=false property=demo.skip default=false|MAJOR",
+        "param run.skip type=boolean required=false property=demo.skip default=false"
+            + "|param run.skip type=boolean required=false property=demo.skip default=false "
+            + "deprecated=true|MINOR",
+        "param run.skip type=boolean required=false property=demo.skip default=false deprecated=true"
+            + "|param run.skip type=boolean required=false property=demo.skip default=false|PATCH",
+        "param run.dir type=java.io.File expression=${a}/b|param run.dir type=java.io.File expression=${a}/c|MAJOR",
+        "param run.x type=java.util.List<java.lang.String>|param run.x type=java.util.Set|PATCH",
+        "param run.x type=int|param run.x type=long|PATCH",
+        "param run.x type=long|param run.x type=int|MAJOR",
+        "param run.x type=java.lang.String|param run.x type=java.io.File|MAJOR",
+        "param run.x type=int|param run.x type=int future=1|MAJOR",
+        // Goals.
+        "goal run phase=verify|goal run phase=package|MAJOR",
+        "goal run phase=verify|goal run|MAJOR",
+        "goal run aggregator=false|goal run aggregator=true|MAJOR",
+        "goal run requiresProject=false|goal run requiresProject=true|MAJOR",
+        "goal run requiresProject=true|goal run requiresProject=false|MINOR",
+        "goal run threadSafe=true|goal run threadSafe=false|MINOR",
+        "goal run|goal run deprecated=true|MINOR",
+        // Plugin.
+        "plugin demo requiredJavaVersion=17|plugin demo requiredJavaVersion=21|MAJOR",
+        "plugin demo requiredJavaVersion=17|plugin demo requiredJavaVersion=11|MINOR",
+        "plugin demo requiredJavaVersion=1.8|plugin demo requiredJavaVersion=8|PATCH",
+        "plugin demo|plugin demo requiredJavaVersion=17|MAJOR",
+        "plugin demo requiredMavenVersion=3.6.3|plugin demo|MINOR",
+        "plugin demo requiredMavenVersion=3.6.3|plugin demo requiredMavenVersion=3.9.0|MAJOR",
+        "plugin demo requiredMavenVersion=3.9.0|plugin demo requiredMavenVersion=3.6.3|MINOR",
+        "plugin demo goalPrefix=demo|plugin demo goalPrefix=dm|MAJOR",
+        "plugin demo|plugin renamed|MAJOR" })
+    void attributeRules(String before, String after, Level expected) {
+        assertThat(level(before, after)).isEqualTo(expected);
+    }
+
+    @Test
+    void addedGoalAndOptionalParameterAreMinor() {
+        String after = BASE + """
+                              goal other phase=verify
+                              param other.flag type=boolean required=false
+                              param run.out type=java.io.File required=true default=${project.build.directory}
+                              """;
+
+        List<Change> changes = compare(BASE, after);
+
+        assertThat(changes).extracting(Change::level).containsOnly(Level.MINOR);
+        assertThat(changes).extracting(Change::describe).containsExactly(
+            "goal other: added", "param other.flag: added", "param run.out: added");
+    }
+
+    @Test
+    void addedRequiredParameterWithoutDefaultIsMajor() {
+        String after = BASE + "param run.token type=java.lang.String required=true property=demo.token\n";
+
+        assertThat(level(BASE, after)).isEqualTo(Level.MAJOR);
+    }
+
+    @Test
+    void removedParameterIsMajor() {
+        String after = BASE.lines().limit(2).map(l -> l + "\n").reduce("", String::concat);
+
+        List<Change> changes = compare(BASE, after);
+
+        assertThat(changes).singleElement().satisfies(change -> {
+            assertThat(change.level()).isEqualTo(Level.MAJOR);
+            assertThat(change.key()).isNull();
+            assertThat(change.oldValue()).startsWith("param run.skip ");
+            assertThat(change.describe()).isEqualTo("param run.skip: removed");
+        });
+    }
+
+    @Test
+    void describesAttributeChanges() {
+        List<Change> changes = compare("param a.b x=1 y=2\n", "param a.b y=3 z=4\n");
+
+        assertThat(changes).extracting(Change::describe).containsExactly("param a.b: x=1 removed",
+            "param a.b: y changed from 2 to 3", "param a.b: z=4 added");
+    }
+
+    @Test
+    void ignoredChangesAreReportedButDoNotCount() {
+        String after = BASE.replace("default=false", "default=true");
+
+        List<Change> changes = compare(BASE, after, new Ignore("run.skip", "default", " On purpose (#1). "));
+
+        assertThat(changes).singleElement().satisfies(change -> {
+            assertThat(change.ignored()).isTrue();
+            assertThat(change.justification()).isEqualTo("On purpose (#1).");
+            assertThat(change.level()).isEqualTo(Level.MAJOR);
+            assertThat(change.effectiveLevel()).isEqualTo(Level.NONE);
+        });
+        assertThat(ContractComparator.level(changes)).isEqualTo(Level.NONE);
+    }
+
+    @Test
+    void ignoreOfAnotherKeyDoesNotMatch() {
+        String after = BASE.replace("default=false", "default=true");
+
+        List<Change> changes = compare(BASE, after, new Ignore("run.skip", "type", "Not this one."));
+
+        assertThat(ContractComparator.level(changes)).isEqualTo(Level.MAJOR);
+    }
+}
