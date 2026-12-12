@@ -98,6 +98,51 @@ class DescriptorReaderTest {
     }
 
     @Test
+    void readsGoalAttributesThatDifferFromMavensDefaults() throws IOException {
+        Contract contract = read(
+            """
+            <plugin>
+              <artifactId>demo</artifactId>
+              <mojos>
+                <mojo>
+                  <goal>fork</goal>
+                  <requiresDependencyResolution>test</requiresDependencyResolution>
+                  <requiresDependencyCollection>runtime</requiresDependencyCollection>
+                  <requiresOnline>true</requiresOnline>
+                  <executePhase>generate-sources</executePhase>
+                  <executeGoal>prepare</executeGoal>
+                  <executeLifecycle>demo</executeLifecycle>
+                  <inheritedByDefault>false</inheritedByDefault>
+                  <requiresDirectInvocation>true</requiresDirectInvocation>
+                  <instantiationStrategy>singleton</instantiationStrategy>
+                  <threadSafe>true</threadSafe>
+                  <deprecated>Use run.</deprecated>
+                </mojo>
+                <mojo>
+                  <goal>run</goal>
+                  <phase>verify</phase>
+                  <requiresDependencyResolution></requiresDependencyResolution>
+                  <requiresOnline>false</requiresOnline>
+                  <inheritedByDefault>true</inheritedByDefault>
+                  <requiresDirectInvocation>false</requiresDirectInvocation>
+                  <instantiationStrategy>per-lookup</instantiationStrategy>
+                  <executionStrategy>once-per-session</executionStrategy>
+                </mojo>
+              </mojos>
+            </plugin>
+            """);
+
+        assertThat(ContractFormat.format(contract)).isEqualTo(
+            """
+            plugin demo
+            goal fork threadSafe=true requiresDependencyResolution=test requiresDependencyCollection=runtime \
+            requiresOnline=true executePhase=generate-sources executeGoal=prepare executeLifecycle=demo \
+            inheritedByDefault=false requiresDirectInvocation=true instantiationStrategy=singleton deprecated=true
+            goal run phase=verify
+            """);
+    }
+
+    @Test
     void readsANamespacedDescriptor() throws IOException {
         Contract contract = read(
             """

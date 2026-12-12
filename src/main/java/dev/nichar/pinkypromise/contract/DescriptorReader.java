@@ -42,6 +42,21 @@ public final class DescriptorReader {
     /** A configuration value that is only a {@code ${property}} reference, i.e. a {@code -D} property. */
     private static final Pattern PROPERTY = Pattern.compile("^\\$\\{([^}]+)}$");
 
+    /**
+     * Maven's default values of goal attributes. A goal attribute equal to its default is left out of the contract,
+     * and a missing one means the default, so goals that keep the defaults keep their contract lines.
+     */
+    public static final Map<String, String> GOAL_DEFAULTS = Map.of("requiresOnline", "false", "inheritedByDefault",
+        "true", "requiresDirectInvocation", "false", "instantiationStrategy", "per-lookup");
+
+    /**
+     * Goal attributes written only when they differ from Maven's default ({@link #GOAL_DEFAULTS}, or not set), in
+     * contract order.
+     */
+    private static final List<String> GOAL_KEYS = List.of("requiresDependencyResolution",
+        "requiresDependencyCollection", "requiresOnline", "executePhase", "executeGoal", "executeLifecycle",
+        "inheritedByDefault", "requiresDirectInvocation", "instantiationStrategy");
+
     private DescriptorReader() {
     }
 
@@ -124,6 +139,11 @@ public final class DescriptorReader {
         attributes.put("requiresProject", text(mojo, "requiresProject"));
         attributes.put("aggregator", text(mojo, "aggregator"));
         attributes.put("threadSafe", text(mojo, "threadSafe"));
+        for (String key : GOAL_KEYS) {
+            String value = text(mojo, key);
+            boolean isDefault = value == null || value.isEmpty() || value.equals(GOAL_DEFAULTS.get(key));
+            attributes.put(key, isDefault ? null : value);
+        }
         attributes.put("deprecated", child(mojo, "deprecated") != null ? "true" : null);
         entries.add(entry(Kind.GOAL, goal, attributes));
 

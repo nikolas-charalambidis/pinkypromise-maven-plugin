@@ -18,10 +18,33 @@ The level each difference between the baseline and the current contract needs, f
 | Default phase changed, aggregator changed, goal prefix changed | major |
 | `requiresProject` false → true / true → false | major / minor |
 | `threadSafe` changed | minor |
+| `requiresDependencyResolution` / `requiresDependencyCollection` widened or newly required / narrowed or dropped (see [Dependency scopes](#dependency-scopes)) | major / minor |
+| `requiresOnline` false → true / true → false | major / minor |
+| Forked lifecycle (`executePhase`, `executeGoal`, `executeLifecycle`) added, removed or changed | major |
+| `inheritedByDefault` changed | major |
+| `requiresDirectInvocation` false → true / true → false | major / minor |
+| `instantiationStrategy` changed | patch |
 | `requiredJavaVersion` / `requiredMavenVersion` raised or newly set / lowered or dropped | major / minor |
 | Any other attribute | major |
 
 The needed level of a release is the highest level of its changes that are not ignored, plus its declared [behavior changes](configuration.md#behavior-changes).
+
+A missing goal attribute means Maven's default: `requiresOnline=false`, `inheritedByDefault=true`, `requiresDirectInvocation=false`, `instantiationStrategy=per-lookup`, no dependency resolution or collection. Writing the default explicitly is no change.
+
+## Dependency scopes
+
+A scope of `requiresDependencyResolution` or `requiresDependencyCollection` is the set of artifact scopes Maven resolves for it:
+
+| Scope | Artifact scopes |
+|---|---|
+| none (not set) | |
+| `compile` | compile, system, provided |
+| `runtime` | compile, runtime |
+| `runtime+system` | compile, system, runtime |
+| `compile+runtime` | compile, system, provided, runtime |
+| `test` | compile, system, provided, runtime, test |
+
+A scope that includes all artifact scopes of another is wider, so the order is none < `compile` < `compile+runtime` < `test` and none < `runtime` < `runtime+system` < `compile+runtime`. Wider or newly required is major (builds resolve more, get slower and may fail offline), narrower or dropped minor. Scopes that do not include one another (`compile` and `runtime`, `compile` and `runtime+system`) and unknown scopes are major.
 
 ## Allowed level
 

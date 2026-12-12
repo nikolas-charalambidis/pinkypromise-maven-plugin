@@ -8,11 +8,13 @@ package dev.nichar.pinkypromise.compare;
 import dev.nichar.pinkypromise.Ignore;
 import dev.nichar.pinkypromise.contract.Contract;
 import dev.nichar.pinkypromise.contract.ContractFormat;
+import dev.nichar.pinkypromise.contract.DescriptorReader;
 import dev.nichar.pinkypromise.contract.Entry;
 import dev.nichar.pinkypromise.contract.Kind;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -35,11 +37,35 @@ import java.util.Set;
  * <li>Default phase or aggregator changed, goal prefix changed: major.</li>
  * <li>Requires a project: now required is major, no longer required minor.</li>
  * <li>Thread safety changed: minor (Maven only warns in parallel builds).</li>
+ * <li>Dependency resolution or collection scope ({@code requiresDependencyResolution},
+ * {@code requiresDependencyCollection}) widened or newly required: major; narrowed or dropped: minor. A scope is the
+ * set of artifact scopes it includes, and scopes are ordered by inclusion of these sets: none &lt; {@code compile}
+ * &lt; {@code compile+runtime} &lt; {@code test}, and none &lt; {@code runtime} &lt; {@code runtime+system} &lt;
+ * {@code compile+runtime}. Scopes that do not include one another ({@code compile} and {@code runtime}, or
+ * {@code compile} and {@code runtime+system}) and unknown scopes: major.</li>
+ * <li>Requires being online: now required is major, no longer required minor.</li>
+ * <li>Forked lifecycle ({@code executePhase}, {@code executeGoal}, {@code executeLifecycle}) added, removed or
+ * changed: major.</li>
+ * <li>Inherited by default changed: major.</li>
+ * <li>Requires direct invocation: now required is major, no longer required minor.</li>
+ * <li>Instantiation strategy changed: patch.</li>
  * <li>Minimum Java or Maven version raised or newly set: major; lowered or dropped: minor.</li>
  * <li>Any other attribute: major, to be on the safe side.</li>
  * </ul>
  */
 public final class ContractComparator {
+
+    /**
+     * The artifact scopes each dependency resolution or collection scope includes, as Maven resolves them. A scope
+     * that includes the artifact scopes of another is wider.
+     */
+    private static final Map<String, Set<String>> RESOLUTION_SCOPES = Map.of(
+        "none", Set.of(),
+        "compile", Set.of("compile", "system", "provided"),
+        "compile+runtime", Set.of("compile", "system", "provided", "runtime"),
+        "runtime", Set.of("compile", "runtime"),
+        "runtime+system", Set.of("compile", "system", "runtime"),
+        "test", Set.of("compile", "system", "provided", "runtime", "test"));
 
     private ContractComparator() {
     }
@@ -123,11 +149,18 @@ public final class ContractComparator {
         for (String key : keys) {
             String from = old.get(key);
             String to = now.get(key);
-            if (!Objects.equals(from, to)) {
-                Rule rule = rule(old.kind(), key, from, to);
+            String fromValue = withDefault(old.kind(), key, from);
+            String toValue = withDefault(old.kind(), key, to);
+            if (!Objects.equals(fromValue, toValue)) {
+                Rule rule = rule(old.kind(), key, fromValue, toValue);
                 changes.add(new Change(old.kind(), old.name(), key, from, to, rule.level(), rule.reason(), null));
             }
         }
+    }
+
+    /** Returns the value of an attribute, or Maven's default when it is not set. */
+    private static String withDefault(Kind kind, String key, String value) {
+        return value == null && kind == Kind.GOAL ? DescriptorReader.GOAL_DEFAULTS.get(key) : value;
     }
 
     private static Rule rule(Kind kind, String key, String from, String to) {
@@ -163,13 +196,46 @@ public final class ContractComparator {
         return switch (key) {
             case "phase" -> new Rule(Level.MAJOR, "executions bound without a phase run at another time");
             case "aggregator" -> new Rule(Level.MAJOR, "the goal runs once per build instead of per module or back");
-            case "requiresProject" -> "true".equals(to)
-                ? new Rule(Level.MAJOR, "the goal no longer runs without a project")
-                : new Rule(Level.MINOR, "the goal also runs without a project");
+            case "requiresProject" -> flagRule(to, "the goal no longer runs without a project",
+                "the goal also runs without a project");
             case "threadSafe" -> new Rule(Level.MINOR, "thread safety changed; Maven only warns in parallel builds");
+            case "requiresDependencyResolution" -> scopeRule("resolves", from, to);
+            case "requiresDependencyCollection" -> scopeRule("collects", from, to);
+            case "requiresOnline" -> flagRule(to, "offline builds fail", "the goal also runs offline");
+            case "executePhase", "executeGoal", "executeLifecycle" -> new Rule(Level.MAJOR,
+                "the forked lifecycle runs other phases or goals before the goal");
+            case "inheritedByDefault" -> new Rule(Level.MAJOR,
+                "executions declared in a parent run in child modules differently");
+            case "requiresDirectInvocation" -> flagRule(to, "executions bound to a phase fail",
+                "the goal can also be bound to a phase");
+            case "instantiationStrategy" -> new Rule(Level.PATCH, "instantiation strategy changed");
             case "deprecated" -> deprecatedRule(to);
             default -> unknown();
         };
+    }
+
+    private static Rule flagRule(String to, String nowRequired, String noLongerRequired) {
+        return "true".equals(to) ? new Rule(Level.MAJOR, nowRequired) : new Rule(Level.MINOR, noLongerRequired);
+    }
+
+    private static Rule scopeRule(String verb, String from, String to) {
+        Set<String> before = RESOLUTION_SCOPES.get(scope(from));
+        Set<String> after = RESOLUTION_SCOPES.get(scope(to));
+        if (before == null || after == null) {
+            return new Rule(Level.MAJOR, "unknown dependency scope; treated as breaking");
+        }
+        if (before.equals(after)) {
+            return new Rule(Level.PATCH, "same dependency scope, written differently");
+        }
+        if (before.containsAll(after)) {
+            return new Rule(Level.MINOR, "the goal " + verb + " fewer dependencies");
+        }
+        String which = after.containsAll(before) ? " more" : " other";
+        return new Rule(Level.MAJOR, "the goal " + verb + which + " dependencies; builds get slower or fail offline");
+    }
+
+    private static String scope(String value) {
+        return value == null || value.isBlank() ? "none" : value.strip().toLowerCase(Locale.ROOT);
     }
 
     private static Rule paramRule(String key, String from, String to) {
