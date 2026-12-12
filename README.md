@@ -52,7 +52,7 @@ Add it to your plugin's `pom.xml`:
 <plugin>
     <groupId>dev.nichar</groupId>
     <artifactId>pinkypromise-maven-plugin</artifactId>
-    <version>${pinkypromise.version}</version>
+    <version>1.0.0</version>
     <executions>
         <execution>
             <goals>
