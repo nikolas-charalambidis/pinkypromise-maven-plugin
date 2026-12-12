@@ -1,0 +1,63 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ * Copyright 2026 Nikolas Charalambidis
+ */
+
+package dev.nichar.pinkypromise.contract;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+class SchemaTest {
+
+    @Test
+    void descriptorSchemaIsWrittenInContractOrder() {
+        assertThat(Schema.DESCRIPTOR.format()).isEqualTo(
+            """
+            # keys plugin: goalPrefix requiredJavaVersion requiredMavenVersion
+            # keys goal: phase requiresProject aggregator threadSafe deprecated
+            # keys param: alias type required property expression default deprecated
+            """);
+    }
+
+    @Test
+    void roundTrips() {
+        assertThat(Schema.parse(Schema.DESCRIPTOR.format())).isEqualTo(Schema.DESCRIPTOR);
+    }
+
+    @Test
+    void contractWithoutDeclarationHasNoSchema() {
+        assertThat(Schema.parse("# Plugin contract\nplugin p\n")).isNull();
+    }
+
+    @Test
+    void unknownKindsAreLeftOutAndAKindMayHaveNoKeys() {
+        Schema schema = Schema.parse(
+            "# keys future: a b\n# keys goal:\n# keys plugin\n# keys param:  type   default \n");
+
+        assertThat(schema.keys()).containsOnlyKeys(Kind.PLUGIN, Kind.GOAL, Kind.PARAM);
+        assertThat(schema.has(Kind.GOAL)).isTrue();
+        assertThat(schema.has(Kind.GOAL, "phase")).isFalse();
+        assertThat(schema.has(Kind.PLUGIN)).isTrue();
+        assertThat(schema.keys().get(Kind.PARAM)).containsExactly("type", "default");
+    }
+
+    @Test
+    void onlyKindsAndKeysOfOneSchemaAreNotComparable() {
+        Schema older = new Schema(Map.of(Kind.PLUGIN, Set.of("goalPrefix"), Kind.PARAM, Set.of("type", "default")));
+        Schema newer = new Schema(Map.of(Kind.PLUGIN, Set.of("goalPrefix", "requiredJavaVersion"),
+            Kind.GOAL, Set.of("phase"), Kind.PARAM, Set.of("type")));
+
+        assertThat(older.comparable(newer, Kind.PLUGIN)).isTrue();
+        assertThat(older.comparable(newer, Kind.GOAL)).isFalse();
+        assertThat(newer.comparable(older, Kind.GOAL, "phase")).isFalse();
+        assertThat(older.comparable(newer, Kind.PLUGIN, "goalPrefix")).isTrue();
+        assertThat(older.comparable(newer, Kind.PLUGIN, "requiredJavaVersion")).isFalse();
+        assertThat(newer.comparable(older, Kind.PARAM, "default")).isFalse();
+        // Neither declares it: compared, so an unknown key is still reported.
+        assertThat(older.comparable(newer, Kind.PARAM, "unknown")).isTrue();
+    }
+}

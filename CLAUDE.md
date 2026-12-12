@@ -14,14 +14,16 @@ A Maven plugin for Maven plugin authors (`dev.nichar:pinkypromise-maven-plugin`,
 ```
 src/main/java/dev/nichar/pinkypromise/
   AbstractContractMojo.java  # Shared parameters: project, built plugin.xml (descriptor), skip
-  AbstractDumpMojo.java      # Shared contractFile parameter of dump and verify-dump
+  AbstractContractFileMojo.java # Shared contractFile parameter of check, dump and verify-dump
+  AbstractDumpMojo.java      # Shared code of dump and verify-dump (contract file header)
   CheckMojo.java             # @Mojo(name="check"): resolves the baseline, compares, reports, fails on violation
   DumpMojo.java              # @Mojo(name="dump"): writes the committed contract file
   VerifyDumpMojo.java        # @Mojo(name="verify-dump"): fails when the committed contract file is stale
+  EmbedMojo.java             # @Mojo(name="embed"): writes the contract into the JAR (META-INF/pinkypromise/plugin-contract.txt)
   Ignore.java                # <ignore>: accepted change with a mandatory justification
   BehaviorChange.java        # <behaviorChange>: declared change the descriptor cannot show
-  contract/                  # The model (Contract, Entry, Kind), the parser of plugin.xml (DescriptorReader)
-                             # and the committed file format (ContractFormat)
+  contract/                  # The model (Contract, Entry, Kind, Schema), the parser of plugin.xml and of the
+                             # embedded contract (DescriptorReader) and the committed file format (ContractFormat)
   compare/                   # The rules: ContractComparator, TypeCompatibility, Versions, Level, Change
   report/                    # Report (console, Markdown, JSON) and Json
 src/main/contract/plugin-contract.txt  # This plugin's own committed contract (dogfooding)

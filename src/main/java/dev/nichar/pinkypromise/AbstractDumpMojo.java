@@ -8,7 +8,7 @@ package dev.nichar.pinkypromise;
 /**
  * Shared code of the goals that write or verify the committed contract file.
  */
-abstract class AbstractDumpMojo extends AbstractContractMojo {
+abstract class AbstractDumpMojo extends AbstractContractFileMojo {
 
     /**
      * Returns the header of the contract file.

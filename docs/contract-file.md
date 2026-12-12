@@ -17,7 +17,30 @@ param scan.skipDirs type=java.util.Set required=false property=skipDirs
 - Values with whitespace or quotes, and empty values, are quoted; a quote inside is escaped with a backslash, other backslashes are literal.
 - Lines starting with `#` and blank lines are comments; `verify-dump` ignores them and the order of lines.
 
-The file is also a valid baseline: `-Dpinkypromise.baseline=old-contract.txt`.
+The file is also a valid baseline: `-Dpinkypromise.baseline=old-contract.txt`. So is an embedded contract.
+
+## Embedded contract
+
+`pinkypromise:embed` (default phase `process-classes`, after `plugin.xml` is generated) writes the same contract lines to `META-INF/pinkypromise/plugin-contract.txt` in the build output, so it is packaged into the plugin JAR. `check` reads it from a baseline JAR when it is there, otherwise the JAR's `META-INF/maven/plugin.xml`; a release built before `embed` was added compares as before.
+
+```
+# Plugin contract of facepalm-maven-plugin, embedded by pinkypromise:embed. Do not edit.
+# keys plugin: goalPrefix requiredJavaVersion requiredMavenVersion
+# keys goal: phase requiresProject aggregator threadSafe deprecated
+# keys param: alias type required property expression default deprecated
+plugin facepalm-maven-plugin goalPrefix=facepalm requiredJavaVersion=17 requiredMavenVersion=3.6.3
+...
+```
+
+Apart from comments it equals the committed contract file. The `# keys <kind>:` comment lines declare which kinds of lines and which keys the contract can carry. A contract without them (a `plugin.xml`, or a file written by `dump`) carries the keys listed above. Today both carry the same keys; contract parts that only pinkypromise can know, such as the properties of nested parameter types, will be new keys or new kinds of lines.
+
+A key or kind of line that only one of the two contracts can carry is not compared, since its absence from the other one says nothing: a baseline released before the plugin used `embed`, or embedded by an older pinkypromise, cannot have it. `check` reports such keys once, not as added or removed:
+
+```
+[INFO] Not comparable with 1.0.0, as only one of the contracts can have them: param key default.
+```
+
+The Markdown report repeats the line, and the JSON report lists them in `notComparable`. A key that neither contract declares (e.g. a hand-written one) is still compared, and is major.
 
 ## Format compatibility
 

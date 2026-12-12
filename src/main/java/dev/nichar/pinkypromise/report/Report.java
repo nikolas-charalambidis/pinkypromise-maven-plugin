@@ -17,17 +17,44 @@ import java.util.Locale;
  * @param baseline what was compared with, e.g. {@code 1.1.0}
  * @param changes the changes, ignored ones included
  * @param allowed the highest level the target version allows
+ * @param notComparable the kinds of lines and keys only one of the contracts can have, so they were not compared
  */
-public record Report(String baseline, List<Change> changes, Level allowed) {
+public record Report(String baseline, List<Change> changes, Level allowed, List<String> notComparable) {
 
     /** At most this many changes are listed in the Markdown summary, which GitHub limits in size. */
     static final int MAX_LISTED = 200;
 
     /**
-     * Creates a report with an unmodifiable copy of the changes.
+     * Creates a report with unmodifiable copies of the lists.
      */
     public Report {
         changes = List.copyOf(changes);
+        notComparable = List.copyOf(notComparable);
+    }
+
+    /**
+     * Creates a report where everything was compared.
+     *
+     * @param baseline what was compared with, e.g. {@code 1.1.0}
+     * @param changes the changes, ignored ones included
+     * @param allowed the highest level the target version allows
+     */
+    public Report(String baseline, List<Change> changes, Level allowed) {
+        this(baseline, changes, allowed, List.of());
+    }
+
+    /**
+     * Returns the one-line note on what was not compared.
+     *
+     * @return e.g. {@code Not comparable with 1.0.0, as only one of the contracts can have them: param key example.},
+     * or {@code null} when everything was compared
+     */
+    public String notComparableNote() {
+        if (notComparable.isEmpty()) {
+            return null;
+        }
+        return "Not comparable with " + baseline + ", as only one of the contracts can have them: "
+            + String.join(", ", notComparable) + ".";
     }
 
     /**
@@ -87,6 +114,9 @@ public record Report(String baseline, List<Change> changes, Level allowed) {
         out.append("Goals, parameters, `-D` properties, types and defaults, compared with ")
             .append(escape(baseline)).append(".\n\n");
         out.append(violated() ? "**" + verdict() + "**" : verdict()).append("\n");
+        if (!notComparable.isEmpty()) {
+            out.append('\n').append(escape(notComparableNote())).append('\n');
+        }
         if (changes.isEmpty()) {
             return out.append("\nNo changes.\n").toString();
         }
@@ -115,6 +145,11 @@ public record Report(String baseline, List<Change> changes, Level allowed) {
         out.append("  \"level\": ").append(Json.string(level().label())).append(",\n");
         out.append("  \"allowed\": ").append(Json.string(allowed.label())).append(",\n");
         out.append("  \"violated\": ").append(violated()).append(",\n");
+        out.append("  \"notComparable\": [");
+        for (int i = 0; i < notComparable.size(); i++) {
+            out.append(i == 0 ? "" : ", ").append(Json.string(notComparable.get(i)));
+        }
+        out.append("],\n");
         out.append("  \"changes\": [");
         for (int i = 0; i < changes.size(); i++) {
             Change change = changes.get(i);
