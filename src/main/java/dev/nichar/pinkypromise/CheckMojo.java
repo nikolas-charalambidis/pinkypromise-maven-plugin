@@ -48,8 +48,8 @@ import org.eclipse.aether.version.Version;
  *
  * <p>
  * The allowed level comes from {@code allowedLevel} when set, otherwise from the step between {@code baselineVersion}
- * and {@code targetVersion} (the project version when not set). Without a baseline, e.g. before the first release,
- * the goal does nothing.
+ * and {@code targetVersion} (the project version when not set). Without a baseline, or with a range that has no
+ * release yet, the goal does nothing.
  * </p>
  */
 @Mojo(name = "check", defaultPhase = LifecyclePhase.VERIFY, threadSafe = true)
@@ -158,8 +158,8 @@ public class CheckMojo extends AbstractContractMojo {
     @Override
     protected void run() throws MojoExecutionException, MojoFailureException {
         if (isBlank(baselineVersion) && baseline == null) {
-            getLog().info("No baseline: set pinkypromise.baselineVersion (or pinkypromise.baseline) to the last "
-                + "release. Nothing to compare before the first release.");
+            getLog().info("No baseline set, check skipped: set pinkypromise.baselineVersion to a release or a range "
+                + "such as [0,), or pinkypromise.baseline to a local file.");
             return;
         }
         try {

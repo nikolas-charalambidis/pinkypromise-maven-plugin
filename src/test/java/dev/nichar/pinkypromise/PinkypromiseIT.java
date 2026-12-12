@@ -87,7 +87,8 @@ class PinkypromiseIT {
         assertThat(result).isSuccessful();
 
         assertThat(result).out().info()
-            .anyMatch(line -> line.startsWith("No baseline: set pinkypromise.baselineVersion"))
+            .contains(
+                "No baseline set, check skipped: set pinkypromise.baselineVersion to a release or a range such as [0,), or pinkypromise.baseline to a local file.")
             .anyMatch(line -> line.startsWith("Contract file is up to date: "));
         Assertions.assertThat(project(result).resolve("target/pinkypromise-report.md")).doesNotExist();
     }
