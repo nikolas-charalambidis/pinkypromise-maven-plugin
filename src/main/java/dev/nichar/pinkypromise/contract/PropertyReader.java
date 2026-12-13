@@ -35,6 +35,8 @@ import java.util.function.Consumer;
  * property scan.patterns.disabledPatterns type=java.util.Set
  * property scan.patterns.overrides type=java.util.List
  * property scan.patterns.overrides.name type=java.lang.String
+ * param scan.scoring type=dev.nichar.facepalm.config.ScoringConfig required=false
+ * property scan.scoring.errorThreshold type=int default=80
  * </pre>
  *
  * <ul>
@@ -49,11 +51,13 @@ import java.util.function.Consumer;
  * {@code values}, like a parameter.</li>
  * <li>A type already being walked (a cycle) is not walked again, and the walk stops {@value #MAX_DEPTH} levels below
  * the parameter, with a warning.</li>
+ * <li>The initial value of a property in a bean created with its no-arg constructor is its {@code default}
+ * ({@link DefaultReader}), when it has a textual form.</li>
  * </ul>
  * <p>
  * The element type of a collection parameter is not in {@code plugin.xml}: it comes from the generic type of the
- * parameter's field or setter in the Mojo class. Nothing is initialized, and a type that cannot be read is reported
- * to the warning sink once and left out.
+ * parameter's field or setter in the Mojo class. Only the beans whose properties are written are created, which
+ * initializes them; a type that cannot be read is reported to the warning sink once and left out.
  * </p>
  */
 final class PropertyReader {
@@ -72,6 +76,9 @@ final class PropertyReader {
 
     /** How many levels below a parameter the walk goes. */
     private final int maxDepth;
+
+    /** Reads the defaults of the properties of the beans. */
+    private final DefaultReader defaults;
 
     /** The properties of each type read so far, empty for a type that cannot be read. */
     private final Map<Class<?>, SortedMap<String, Type>> propertiesByType = new HashMap<>();
@@ -109,6 +116,7 @@ final class PropertyReader {
         this.implementations = implementations;
         this.warnings = warnings;
         this.maxDepth = maxDepth;
+        this.defaults = new DefaultReader(classes, warnings);
     }
 
     /**
@@ -146,16 +154,21 @@ final class PropertyReader {
             return;
         }
         path.add(bean);
-        properties(bean).forEach((name, propertyType) -> {
+        SortedMap<String, Type> properties = properties(bean);
+        Map<String, String> initial = properties.isEmpty() ? Map.of() : defaults.read(bean, properties.keySet());
+        properties.forEach((name, propertyType) -> {
             String line = prefix + "." + name;
-            lines.add(entry(line, propertyType));
+            lines.add(entry(line, propertyType, initial.get(name)));
             walk(param, line, propertyType, path, lines);
         });
         path.remove(bean);
     }
 
-    /** Returns the line of a property, with its raw type and, for an enum of the class path, its constants. */
-    private Entry entry(String name, Type type) {
+    /**
+     * Returns the line of a property, with its raw type, for an enum of the class path its constants, and its default
+     * when it has one.
+     */
+    private Entry entry(String name, Type type, String initial) {
         Map<String, String> attributes = new LinkedHashMap<>();
         Class<?> raw = raw(type);
         attributes.put("type", raw.getTypeName());
@@ -166,6 +179,9 @@ final class PropertyReader {
                 warnOnce(raw, "Cannot read the constants of " + raw.getTypeName() + ", the type of " + name
                     + ", so they are not in the contract: " + e);
             }
+        }
+        if (initial != null) {
+            attributes.put(ClassReader.DEFAULT, initial);
         }
         return new Entry(Kind.PROPERTY, name, attributes);
     }

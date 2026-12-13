@@ -99,7 +99,7 @@ class EmbedMojoTest {
 
         mojo.execute();
 
-        assertThat(Files.readString(embedded)).contains("# keys property: type values\n",
+        assertThat(Files.readString(embedded)).contains("# keys property: type values default\n",
             "param run.customPatterns type=java.util.List required=false\n"
                 + "property run.customPatterns.alternatives type=dev.nichar.pinkypromise.contract.PropertyFixtures"
                 + "$CustomPattern[]\n",

@@ -39,7 +39,8 @@ import java.util.Set;
  * <li>Enum constants ({@code values}): each constant removed is major, each constant added minor. Constants where
  * there were none (the type became an enum, or was not loadable before): minor; no constants any more: major.</li>
  * <li>A property of a parameter's type ({@code property} line) added: minor; removed (or renamed): major, as POMs
- * that set it fail. Its type and enum constants compare like those of a parameter.</li>
+ * that set it fail. Its type and enum constants compare like those of a parameter. Its default (the initial value
+ * in a bean created with its no-arg constructor) added, removed or changed: major, like a parameter default.</li>
  * <li>Deprecated: added is minor, removed is a patch.</li>
  * <li>Default phase or aggregator changed, goal prefix changed: major.</li>
  * <li>Requires a project: now required is major, no longer required minor.</li>

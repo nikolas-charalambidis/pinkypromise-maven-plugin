@@ -75,8 +75,8 @@ class ClassReaderTest {
         assertThat(ClassReader.SCHEMA.keys().get(Kind.PARAM)).containsExactly("alias", "type", "required",
             "property", "expression", "default", "deprecated", "values");
         assertThat(ClassReader.SCHEMA.keys().get(Kind.GOAL)).isEqualTo(Schema.DESCRIPTOR.keys().get(Kind.GOAL));
-        assertThat(ClassReader.SCHEMA.keys().get(Kind.PROPERTY)).containsExactly("type", "values");
-        assertThat(ClassReader.SCHEMA.format()).endsWith("# keys property: type values\n");
+        assertThat(ClassReader.SCHEMA.keys().get(Kind.PROPERTY)).containsExactly("type", "values", "default");
+        assertThat(ClassReader.SCHEMA.format()).endsWith("# keys property: type values default\n");
     }
 
     @Test

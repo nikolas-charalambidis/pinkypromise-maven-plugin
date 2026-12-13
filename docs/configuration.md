@@ -4,10 +4,10 @@
 
 | Goal | Default phase | What it does |
 |---|---|---|
-| `pinkypromise:check` | `verify` | Compares the built `plugin.xml`, with the constants of enum parameters and the properties of parameter types, with the baseline release (its embedded contract, otherwise its `plugin.xml`) and fails when the needed SemVer level exceeds the allowed one. Without a baseline it does nothing. Resolves the runtime dependencies. |
+| `pinkypromise:check` | `verify` | Compares the built `plugin.xml`, with the constants of enum parameters and the properties of parameter types and their defaults, with the baseline release (its embedded contract, otherwise its `plugin.xml`) and fails when the needed SemVer level exceeds the allowed one. Without a baseline it does nothing. Resolves the runtime dependencies. |
 | `pinkypromise:dump` | `process-classes` | Writes the contract as a committed, human-readable file, one line per goal and parameter. See [Contract file](contract-file.md). |
 | `pinkypromise:verify-dump` | `verify` | Fails when the committed contract file is stale, so every contract change is a reviewed diff. |
-| `pinkypromise:embed` | `process-classes` | Writes the contract, with the constants of enum parameters and the properties of parameter types, to `META-INF/pinkypromise/plugin-contract.txt` in the build output, so it is packaged into the JAR and later releases are compared with it. Resolves the runtime dependencies. See [Embedded contract](contract-file.md#embedded-contract). |
+| `pinkypromise:embed` | `process-classes` | Writes the contract, with the constants of enum parameters and the properties of parameter types and their defaults, to `META-INF/pinkypromise/plugin-contract.txt` in the build output, so it is packaged into the JAR and later releases are compared with it. Resolves the runtime dependencies, and creates the beans of parameter types to read their defaults, which runs their constructors. See [Embedded contract](contract-file.md#embedded-contract). |
 | `pinkypromise:compare` | none | Compares two contracts given as files (each a contract file, a `plugin.xml` or a plugin JAR) and reports the needed SemVer level, without a project or a build. Fails only with `allowedLevel`. See [Comparing two files](#comparing-two-files). |
 
 Goals only run on `maven-plugin` projects; others are skipped. `compare` needs no project at all.

@@ -28,12 +28,15 @@ The file is also a valid baseline: `-Dpinkypromise.baseline=old-contract.txt`. S
 # keys plugin: goalPrefix requiredJavaVersion requiredMavenVersion
 # keys goal: phase requiresProject aggregator threadSafe deprecated
 # keys param: alias type required property expression default deprecated values
-# keys property: type values
+# keys property: type values default
 plugin facepalm-maven-plugin goalPrefix=facepalm requiredJavaVersion=17 requiredMavenVersion=3.6.3
 ...
 param scan.patterns type=dev.nichar.facepalm.config.PatternConfig required=false
 property scan.patterns.disabledPatterns type=java.util.Set
 property scan.patterns.overrides type=java.util.List
+...
+param scan.scoring type=dev.nichar.facepalm.config.ScoringConfig required=false
+property scan.scoring.errorThreshold type=int default=80
 ...
 param scan.scoringStrategy type=dev.nichar.facepalm.engine.ScoringStrategy required=false property=scoring.strategy default=WEIGHTED_QUADRATIC values=AVERAGE,GATEKEEPER,GEOMETRIC,ROOT_MEAN_SQUARE,WEIGHTED_QUADRATIC
 ...
@@ -63,13 +66,17 @@ property scan.patterns.disabledPatterns type=java.util.Set
 property scan.patterns.overrides type=java.util.List
 property scan.patterns.overrides.name type=java.lang.String
 property scan.patterns.overrides.strategy type=dev.nichar.facepalm.engine.ScoringStrategy values=AVERAGE,GATEKEEPER
+param scan.scoring type=dev.nichar.facepalm.config.ScoringConfig required=false
+property scan.scoring.errorThreshold type=int default=80
+property scan.scoring.failOnError type=boolean default=true
+property scan.scoring.strategy type=dev.nichar.facepalm.engine.ScoringStrategy values=AVERAGE,GATEKEEPER default=WEIGHTED_QUADRATIC
 ```
 
 A property is found the way Maven's configurator (Eclipse Sisu) resolves a child element `<name>`:
 
 - A public `set<Name>` or `add<Name>` method with one parameter, or a field of any visibility, declared by the type or one of its superclasses. Its type is that of the setter, else the adder, else the field; among overloaded setters, the first parameter type by name.
 - Static, final, transient and synthetic fields are left out. Maven does not set static fields; final and transient fields hold state the plugin computes, such as facepalm's `activePatterns`, not configuration.
-- A property line carries the raw `type` and, for an enum of the class path, its constants as `values`, as a parameter does.
+- A property line carries the raw `type` and, for an enum of the class path, its constants as `values`, as a parameter does, and its `default` (see [Defaults of properties](#defaults-of-properties)).
 
 What is walked:
 
@@ -78,9 +85,29 @@ What is walked:
 - Not a `Map` or `Properties`: their child elements are free keys with text values.
 - A type already being walked (a cycle, such as a tree node with a list of nodes) is not walked again. The walk stops 8 levels below the parameter, with a warning.
 
-Nothing is initialized. A bean whose properties cannot be read (e.g. a field needs a `provided` dependency) is warned about once and has no property lines; the build does not fail.
+Walking initializes nothing; reading the defaults does. A bean whose properties cannot be read (e.g. a field needs a `provided` dependency) is warned about once and has no property lines; the build does not fail.
 
-Like `values`, `property` lines are only in the embedded contract, never in `dump`'s file, and a baseline without them in its schema compares none: `check` reports `property lines` as not comparable. They are compared as parameters are: added minor, removed (or renamed) major, type by the same compatibility rules; see [Rules](rules.md).
+Like `values`, `property` lines are only in the embedded contract, never in `dump`'s file, and a baseline without them in its schema compares none: `check` reports `property lines` as not comparable. They are compared as parameters are: added minor, removed (or renamed) major, type by the same compatibility rules, default added, removed or changed major; see [Rules](rules.md).
+
+#### Defaults of properties
+
+The default of a property is not in `plugin.xml` either: it is a field initializer or constructor code, such as facepalm's `errorThreshold = 80`. Maven creates a bean with its no-arg constructor and sets only the child elements the POM has, so whatever the bean holds after its constructor is the default of every other property, and changing it changes builds that rely on it. So `embed` (and `check`) creates each walked bean once with its no-arg constructor (of any visibility) and writes the initial value of each property as `default`:
+
+- The value is that of the property's field; for a property without a field (setter only), that of its getter `get<Name>` or `is<Name>` without parameters, of any visibility.
+- It is written as a POM sets it: a string, character, boolean or JDK number as its text (`80`, `0.5`, `true`), an enum constant by its name, a `File` or `Path` as written, with `/` as the separator on every OS (`target/facepalm`).
+- A list or an array of such values is comma-separated in order (`test,mock,spec`), as Maven splits a comma-separated value for a collection. Any other collection, such as a `Set`, is sorted, since its iteration order is not part of its value and changes between runs for `Set.of`. A value with a comma in it is not escaped.
+- `null` has no `default` key; an empty string or an empty collection is `default=""`. So `default=""` to no `default` is a change.
+- A map, a bean, a collection with a `null` or another non-scalar element, and a text with a line break have no `default`. A nested bean's properties get the defaults of a new instance of their own type, the way Maven creates it when the POM sets the bean.
+
+Unlike everything else in the contract, this runs code of the plugin: the static initializers and constructors of its beans (and of what they use), and the getters of setter-only properties, while `embed` and `check` run. They run with the thread context class loader set to the project's class loader, which is restored afterwards. A bean that is abstract, has no no-arg constructor, or whose constructor or static initializer throws is skipped with one warning, and its properties have no `default`; so is a getter that throws. The build never fails for it:
+
+```
+[WARNING] Cannot create dev.nichar.facepalm.config.PostProcessorConfig with its no-arg constructor, so the defaults of its properties are not in the contract: java.lang.NoSuchMethodException: it has no no-arg constructor
+```
+
+A default computed from the environment, such as facepalm's `threads = Runtime.getRuntime().availableProcessors()` or an absolute path, differs between the machine that built the release and the one that runs `check`. Accept it with an [`<ignore>`](configuration.md#ignores) on `<key>default</key>`.
+
+A baseline embedded before defaults were (its schema reads `# keys property: type values`) compares its property lines but not their defaults: `check` reports `property key default` as not comparable.
 
 A key or kind of line that only one of the two contracts can carry is not compared, since its absence from the other one says nothing: a baseline released before the plugin used `embed`, or embedded by an older pinkypromise, cannot have it. `check` reports such keys once, not as added or removed:
 
@@ -133,7 +160,7 @@ Quoting every name is fine: `"JWT"` and `JWT` are the same name. The same way, f
 
 ## Format compatibility
 
-The format is the one of facepalm-maven-plugin's former `semver-check.py`, so facepalm's committed `plugin-contract.txt` passes `verify-dump` unchanged. The only additions are `deprecated=true` for deprecated goals and parameters, and the goal keys from `requiresDependencyResolution` on, which appear only for values other than Maven's defaults. Keys and lines that need the plugin's classes, such as `values` and `property` lines, are only in the [embedded contract](#embedded-contract): facepalm's committed file has `scan.scoringStrategy` without its constants and `scan.patterns` without its properties, and would otherwise be stale.
+The format is the one of facepalm-maven-plugin's former `semver-check.py`, so facepalm's committed `plugin-contract.txt` passes `verify-dump` unchanged. The only additions are `deprecated=true` for deprecated goals and parameters, and the goal keys from `requiresDependencyResolution` on, which appear only for values other than Maven's defaults. Keys and lines that need the plugin's classes, such as `values` and `property` lines with their defaults, are only in the [embedded contract](#embedded-contract): facepalm's committed file has `scan.scoringStrategy` without its constants and `scan.patterns` without its properties, and would otherwise be stale.
 
 ## Pull request labels
 

@@ -34,7 +34,7 @@ class PropertyReaderTest {
                                                  property <name>.baseDir type=java.io.File
                                                  property <name>.byName type=java.util.Map
                                                  property <name>.description type=java.lang.String
-                                                 property <name>.multiLine type=boolean
+                                                 property <name>.multiLine type=boolean default=false
                                                  property <name>.name type=java.lang.String
                                                  property <name>.regex type=java.lang.String
                                                  property <name>.risk type=java.lang.Integer

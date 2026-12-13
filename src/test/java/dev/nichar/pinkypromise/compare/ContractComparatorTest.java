@@ -356,6 +356,61 @@ class ContractComparatorTest {
         assertThat(ContractComparator.level(changes)).isEqualTo(Level.NONE);
     }
 
+    @Test
+    void propertyDefaultChangedIsMajor() {
+        List<Change> changes = compare(BASE + "property run.scoring.errorThreshold type=int default=80\n",
+            BASE + "property run.scoring.errorThreshold type=int default=70\n");
+
+        assertThat(changes).singleElement().satisfies(change -> {
+            assertThat(change.describe()).isEqualTo(
+                "property run.scoring.errorThreshold: default changed from 80 to 70");
+            assertThat(change.level()).isEqualTo(Level.MAJOR);
+            assertThat(change.reason()).isEqualTo("builds that rely on the default behave differently");
+        });
+    }
+
+    @Test
+    void propertyDefaultAddedIsMajor() {
+        assertThat(level(BASE + "property run.scoring.label type=java.lang.String\n",
+            BASE + "property run.scoring.label type=java.lang.String default=scoring\n")).isEqualTo(Level.MAJOR);
+    }
+
+    @Test
+    void propertyDefaultRemovedIsMajor() {
+        assertThat(level(BASE + "property run.markers type=java.util.List default=test,mock\n",
+            BASE + "property run.markers type=java.util.List\n")).isEqualTo(Level.MAJOR);
+    }
+
+    /** An empty collection or text ({@code default=""}) is a default of its own, not the absence of one. */
+    @Test
+    void propertyDefaultEmptyAndNoneDiffer() {
+        assertThat(level(BASE + "property run.markers type=java.util.List default=\"\"\n",
+            BASE + "property run.markers type=java.util.List\n")).isEqualTo(Level.MAJOR);
+    }
+
+    @Test
+    void propertyAddedWithADefaultIsMinor() {
+        assertThat(level(BASE, BASE + "property run.scoring.label type=java.lang.String default=scoring\n"))
+            .isEqualTo(Level.MINOR);
+    }
+
+    /**
+     * A baseline embedded before property defaults were, e.g. by the release with #8, compares the property lines
+     * but not their defaults.
+     */
+    @Test
+    void baselineWithoutPropertyDefaultsComparesNoDefaults() {
+        Schema older = Schema.DESCRIPTOR.with(Kind.PARAM, ClassReader.VALUES).with(Kind.PROPERTY, ClassReader.TYPE)
+            .with(Kind.PROPERTY, ClassReader.VALUES);
+        Contract baseline = ContractFormat.parse(older.format() + BASE
+            + "property run.scoring.errorThreshold type=int\n");
+        Contract current = ContractFormat.parse(ClassReader.SCHEMA.format() + BASE
+            + "property run.scoring.errorThreshold type=int default=80\n");
+
+        assertThat(ContractComparator.compare(baseline, current, List.of())).isEmpty();
+        assertThat(ContractComparator.notComparable(baseline, current)).containsExactly("property key default");
+    }
+
     /**
      * A baseline without property lines in its schema, e.g. read from {@code plugin.xml}, written by {@code dump} or
      * embedded before properties were, compares no properties: they are not comparable.

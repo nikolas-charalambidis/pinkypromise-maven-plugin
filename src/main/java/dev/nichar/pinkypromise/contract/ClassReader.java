@@ -16,16 +16,21 @@ import java.util.function.Consumer;
 /**
  * Adds the contract parts that need the plugin's classes to a contract read from {@code plugin.xml}: the constants of
  * enum-typed parameters, as the key {@code values}, sorted and comma-separated, and the settable properties of the
- * types of parameters, as {@link Kind#PROPERTY} lines after their parameter ({@link PropertyReader}):
+ * types of parameters, as {@link Kind#PROPERTY} lines after their parameter ({@link PropertyReader}), with their
+ * initial values as {@code default} ({@link DefaultReader}):
  *
  * <pre>
  * param scan.scoringStrategy type=dev.nichar.facepalm.engine.ScoringStrategy ... values=AVERAGE,GATEKEEPER,GEOMETRIC
  * param scan.patterns type=dev.nichar.facepalm.config.PatternConfig required=false
  * property scan.patterns.overrides type=java.util.List
+ * param scan.scoring type=dev.nichar.facepalm.config.ScoringConfig required=false
+ * property scan.scoring.errorThreshold type=int default=80
  * </pre>
  *
  * <p>
- * Only types of the class path are read; JDK types, primitives and arrays are left out. A type that cannot be loaded
+ * Reading the defaults creates the beans, which runs their static initializers and constructors; everything else is
+ * read without initializing a class. Only types of the class path are read; JDK types, primitives and arrays are left
+ * out. A type that cannot be loaded
  * is reported to the warning sink once and left out, never an error: the rest of the contract is still complete.
  * </p>
  */
@@ -37,12 +42,15 @@ public final class ClassReader {
     /** The key of the raw type of a property. */
     public static final String TYPE = "type";
 
+    /** The key of the initial value of a property, as {@link DefaultReader} reads it. */
+    public static final String DEFAULT = "default";
+
     /**
      * The keys of a contract with the parts {@link #read} adds: those of a plugin descriptor plus {@link #VALUES} on
-     * parameters, and {@link Kind#PROPERTY} lines with {@link #TYPE} and {@link #VALUES}.
+     * parameters, and {@link Kind#PROPERTY} lines with {@link #TYPE}, {@link #VALUES} and {@link #DEFAULT}.
      */
     public static final Schema SCHEMA = Schema.DESCRIPTOR.with(Kind.PARAM, VALUES).with(Kind.PROPERTY, TYPE)
-        .with(Kind.PROPERTY, VALUES);
+        .with(Kind.PROPERTY, VALUES).with(Kind.PROPERTY, DEFAULT);
 
     private ClassReader() {
     }
