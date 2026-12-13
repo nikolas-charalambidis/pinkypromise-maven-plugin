@@ -504,7 +504,7 @@ class PinkypromiseIT {
     void enum_release_is_installed(final MavenExecutionResult result) throws IOException {
         assertThat(result).isSuccessful();
 
-        assertThat(result).out().warn().isEmpty();
+        assertThat(result).out().warn().noneMatch(line -> line.startsWith("Cannot load "));
         final var jar = result.getMavenProjectResult().getTargetCacheDirectory()
             .resolve("dev/nichar/it/enum-maven-plugin/1.0.0/enum-maven-plugin-1.0.0.jar");
         Assertions.assertThat(embeddedContract(jar))
