@@ -161,7 +161,8 @@ class CheckMojoTest {
     void withoutBaselineDoesNothing() throws Exception {
         mojo.execute();
 
-        assertThat(harness.lines("info")).singleElement().asString().startsWith("No baseline: ");
+        assertThat(harness.lines("info")).containsExactly(
+            "No baseline set, check skipped: set pinkypromise.baselineVersion to a release or a range such as [0,), or pinkypromise.baseline to a local file.");
         assertThat(dir.resolve("out")).doesNotExist();
     }
 
