@@ -360,6 +360,8 @@
                     <systemPropertyVariables>
                         <!-- The Maven installation itf runs the fixture builds with (see its.maven.home). -->
                         <maven.home>${its.maven.home}</maven.home>
+                        <!-- The version of the plugin under test, for the ITs that run Maven without a project (CompareIT). -->
+                        <its.plugin.version>${project.version}</its.plugin.version>
                     </systemPropertyVariables>
                     <!-- A pull request into release/1.0.x, inherited by the fixture builds, for the IT of
                          pinkypromise.policy=github (itf cannot set environment variables per test). Only that policy

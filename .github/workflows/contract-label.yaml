@@ -5,6 +5,8 @@ name: Contract Label
 # major release, but some do not (a parameter that becomes optional, a type change between List and Set, a dropped
 # deprecation). The "SemVer" workflow reports the exact level; remove the label by hand when it is lower than major.
 # Additions (minor) are not labeled. The label is not removed automatically.
+# Once pinkypromise has a release, this can run its compare goal instead of the grep (see docs/ci.md, "Labeling pull
+# requests"), pinned to that release: never a plugin built from the pull request.
 #
 # pull_request_target, so that pull requests from forks get a token that can label them. Safe: it checks out nothing
 # and runs no code of the pull request; it only reads the pull request's diff through the API.

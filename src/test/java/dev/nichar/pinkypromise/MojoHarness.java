@@ -105,7 +105,7 @@ final class MojoHarness {
         }
     }
 
-    private Log log() {
+    Log log() {
         return (Log) Proxy.newProxyInstance(Log.class.getClassLoader(), new Class<?>[] {
             Log.class },
             (proxy, method, args) -> {

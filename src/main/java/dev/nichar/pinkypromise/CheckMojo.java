@@ -10,7 +10,6 @@ import dev.nichar.pinkypromise.compare.ContractComparator;
 import dev.nichar.pinkypromise.compare.Level;
 import dev.nichar.pinkypromise.compare.Versions;
 import dev.nichar.pinkypromise.contract.Contract;
-import dev.nichar.pinkypromise.contract.DescriptorReader;
 import dev.nichar.pinkypromise.policy.GitHubPolicy;
 import dev.nichar.pinkypromise.report.Report;
 import java.io.File;
@@ -21,7 +20,6 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -214,8 +212,9 @@ public class CheckMojo extends AbstractContractFileMojo {
 
         String label = version != null ? version : baseline.getName();
         Report report = new Report(label, changes, allowed, ContractComparator.notComparable(old, current));
-        log(report);
-        write(report);
+        ReportOutput.log(getLog(), report);
+        ReportOutput.write(report, outputDirectory.toPath(), githubSummary ? environment.apply(GITHUB_STEP_SUMMARY)
+            : null);
         annotate(report);
 
         if (report.violated()) {
@@ -364,12 +363,7 @@ public class CheckMojo extends AbstractContractFileMojo {
             }
             getLog().debug("Baseline " + coordinates + ": " + file);
         }
-        try {
-            getLog().info("Baseline contract: " + DescriptorReader.source(file.toPath()) + ".");
-            return DescriptorReader.readAny(file.toPath());
-        } catch (IOException | IllegalArgumentException e) {
-            throw new MojoExecutionException("Cannot read the baseline " + file + ": " + e.getMessage(), e);
-        }
+        return ContractFiles.read(getLog(), "Baseline", file);
     }
 
     /**
@@ -411,45 +405,6 @@ public class CheckMojo extends AbstractContractFileMojo {
         }
     }
 
-    private void log(Report report) {
-        getLog().info("Plugin contract compared with " + report.baseline() + ": " + report.changes().size()
-            + " change(s).");
-        if (report.notComparableNote() != null) {
-            getLog().info(report.notComparableNote());
-        }
-        List<String> lines = report.consoleLines();
-        for (int i = 0; i < lines.size(); i++) {
-            Change change = report.changes().get(i);
-            String line = lines.get(i);
-            if (change.effectiveLevel().exceeds(report.allowed())) {
-                getLog().error(line);
-            } else {
-                getLog().info(line);
-            }
-        }
-        if (report.violated()) {
-            getLog().error(report.verdict());
-        } else {
-            getLog().info(report.verdict());
-        }
-    }
-
-    private void write(Report report) throws MojoExecutionException {
-        Path directory = outputDirectory.toPath();
-        try {
-            Files.createDirectories(directory);
-            Files.writeString(directory.resolve("pinkypromise-report.md"), report.markdown(), StandardCharsets.UTF_8);
-            Files.writeString(directory.resolve("pinkypromise-report.json"), report.json(), StandardCharsets.UTF_8);
-            String summary = environment.apply(GITHUB_STEP_SUMMARY);
-            if (githubSummary && !isBlank(summary)) {
-                Files.writeString(Path.of(summary), report.markdown() + "\n", StandardCharsets.UTF_8,
-                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            }
-        } catch (IOException e) {
-            throw new MojoExecutionException("Cannot write the report: " + e.getMessage(), e);
-        }
-    }
-
     /**
      * Prints the GitHub annotations of a violated check: the verdict first, as GitHub shows only the first few
      * annotations of a step, then one per change that needs more than allowed.
@@ -466,7 +421,7 @@ public class CheckMojo extends AbstractContractFileMojo {
         PrintStream out = console();
         out.println(WorkflowCommand.format(command, null, 0, ANNOTATION_TITLE, report.verdict()));
         for (Change change : report.changes()) {
-            if (change.effectiveLevel().exceeds(report.allowed())) {
+            if (report.exceeds(change)) {
                 int line = lineOf(contract, change);
                 out.println(WorkflowCommand.format(command, line > 0 ? file : null, line,
                     ANNOTATION_TITLE + " (" + change.level().label() + ")",

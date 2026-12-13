@@ -49,6 +49,18 @@ class ReportTest {
     }
 
     @Test
+    void withoutAllowedLevel() {
+        Report report = new Report("old.txt", List.of(DEFAULT, ADDED), null);
+
+        assertThat(report.level()).isEqualTo(Level.MAJOR);
+        assertThat(report.violated()).isFalse();
+        assertThat(report.exceeds(DEFAULT)).isFalse();
+        assertThat(report.verdict()).isEqualTo("Needs: major.");
+        assertThat(report.markdown()).contains("compared with old.txt.", "\nNeeds: major.\n");
+        assertThat(report.json()).contains("\"level\": \"major\",\n  \"allowed\": null,\n  \"violated\": false,");
+    }
+
+    @Test
     void noChanges() {
         Report report = new Report("plugin.xml", List.of(), Level.PATCH);
 
