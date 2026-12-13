@@ -153,6 +153,10 @@ class DescriptorReaderTest {
             inheritedByDefault=false requiresDirectInvocation=true instantiationStrategy=singleton deprecated=true
             goal run phase=verify
             """);
+        for (Entry entry : contract.entries()) {
+            assertThat(Schema.DESCRIPTOR.keys().get(entry.kind())).as("declared keys of %s", entry.kind())
+                .containsAll(entry.attributes().keySet());
+        }
     }
 
     @Test

@@ -40,7 +40,9 @@ public record Schema(Map<Kind, Set<String>> keys) {
      */
     public static final Schema DESCRIPTOR = new Schema(Map.of(
         Kind.PLUGIN, ordered("goalPrefix", "requiredJavaVersion", "requiredMavenVersion"),
-        Kind.GOAL, ordered("phase", "requiresProject", "aggregator", "threadSafe", "deprecated"),
+        Kind.GOAL, ordered("phase", "requiresProject", "aggregator", "threadSafe", "requiresDependencyResolution",
+            "requiresDependencyCollection", "requiresOnline", "executePhase", "executeGoal", "executeLifecycle",
+            "inheritedByDefault", "requiresDirectInvocation", "instantiationStrategy", "deprecated"),
         Kind.PARAM, ordered("alias", "type", "required", "property", "expression", "default", "deprecated")));
 
     /** The prefix of a schema comment line. */
