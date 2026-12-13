@@ -470,6 +470,116 @@ class CheckMojoTest {
         assertThat(dir.resolve("out")).doesNotExist();
     }
 
+    private void pullRequest(String base) {
+        set(mojo, "policy", "GitHub");
+        environment.put("GITHUB_EVENT_NAME", "pull_request");
+        environment.put("GITHUB_BASE_REF", base);
+    }
+
+    @Test
+    void githubPolicyDerivesTheLineAndPatchOnAReleaseBranch() throws IOException {
+        baselineJar = jar();
+        rangeVersions = List.of("1.0.0", "1.0.1");
+        pullRequest("release/1.0.x");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoFailureException.class);
+
+        assertThat(range.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:[1.0,1.1)");
+        assertThat(harness.lines("info")).contains(
+            "GitHub policy: pull request into the release branch release/1.0.x: baseline [1.0,1.1), allowed level patch.",
+            "Baseline: 1.0.1, the highest release in [1.0,1.1).");
+        assertThat(harness.lines("error")).contains("Needs a minor release, but the target version allows only patch "
+            + "changes.");
+    }
+
+    @Test
+    void githubPolicyDerivesMinorOnTheDefaultBranch() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("1.0.0");
+        pullRequest("master");
+
+        mojo.execute();
+
+        assertThat(range.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:[0,)");
+        assertThat(harness.lines("info")).contains(
+            "GitHub policy: pull request into master: baseline [0,), allowed level minor.",
+            "Needs: minor (allowed: minor).");
+        assertThat(harness.lines("warn"))
+            .contains("GitHub policy: GITHUB_EVENT_PATH is not set, so the milestone is not read.");
+    }
+
+    @Test
+    void githubPolicyUsesTheConfiguredReleaseBranch() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("1.0.0");
+        pullRequest("maintenance-1.0");
+        set(mojo, "releaseBranch", "maintenance-X.Y");
+        set(mojo, "failOnViolation", false);
+
+        mojo.execute();
+
+        assertThat(range.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:[1.0,1.1)");
+    }
+
+    @Test
+    void explicitVersionsWinOverTheGithubPolicy() throws Exception {
+        baselineJar = jar();
+        pullRequest("release/1.0.x");
+        set(mojo, "baselineVersion", "1.0.0");
+        set(mojo, "targetVersion", "1.1.0");
+
+        mojo.execute();
+
+        assertThat(range.get()).isNull();
+        assertThat(harness.lines("info")).contains(
+            "GitHub policy: pinkypromise.baselineVersion is set, it wins over the derived baseline.",
+            "GitHub policy: pinkypromise.targetVersion is set, it wins over the derived allowed level.",
+            "Needs: minor (allowed: minor).");
+    }
+
+    @Test
+    void explicitBaselineAndLevelWinOverTheGithubPolicy() throws Exception {
+        localBaseline(COMPATIBLE, "minor");
+        pullRequest("release/1.0.x");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains(
+            "GitHub policy: pinkypromise.baseline is set, it wins over the derived baseline.",
+            "GitHub policy: pinkypromise.allowedLevel is set, it wins over the derived allowed level.",
+            "Needs: minor (allowed: minor).");
+    }
+
+    @Test
+    void githubPolicyDerivesNothingOutsideAPullRequest() throws Exception {
+        set(mojo, "policy", "github");
+        environment.put("GITHUB_EVENT_NAME", "push");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).containsExactly(
+            "GitHub policy: event push is not a pull request, nothing derived.",
+            "No baseline set, check skipped: set pinkypromise.baselineVersion to a release or a range such as [0,), or pinkypromise.baseline to a local file.");
+    }
+
+    @Test
+    void unknownPolicyIsAnError() {
+        set(mojo, "policy", "gitlab");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessage("Unknown pinkypromise.policy 'gitlab'; use github");
+    }
+
+    @Test
+    void releaseBranchWithoutMinorIsAnError() {
+        set(mojo, "policy", "github");
+        set(mojo, "releaseBranch", "release/X.x");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessage("pinkypromise.releaseBranch 'release/X.x' needs X (the major) and Y (the minor version) "
+                + "once each, e.g. release/X.Y.x");
+    }
+
     @Test
     void rangeWithOnlyNewerReleasesIsAnError() {
         rangeVersions = List.of("1.1.0", "1.2.0");

@@ -4,7 +4,14 @@
 
 ## GitHub Actions
 
-The baseline is the latest release of the line: the range `[X.Y,X.(Y+1))` on `release/X.Y.x`, and `[0,)` otherwise. The allowed level is `patch` on `release/X.Y.x`, `minor` on the default branch, and `major` when the pull request's milestone is `X.0.0`. Before the first release of a line the range has no release, and the check is skipped.
+`-Dpinkypromise.policy=github` derives both on a pull request (`pull_request` or `pull_request_target` event) from the branch it targets (`GITHUB_BASE_REF`):
+
+| Base branch | Baseline | Allowed level |
+|---|---|---|
+| `release/X.Y.x` | `[X.Y,X.(Y+1))`, the latest release of the line | `patch` |
+| any other, e.g. `master` | `[0,)`, the latest release | `minor`, or `major` when the pull request's milestone is `X.0.0` |
+
+The milestone is read from the event file (`$GITHUB_EVENT_PATH`, `pull_request.milestone.title`). Before the first release of a line the range has no release, and the check is skipped. On any other event nothing is derived, and `check` runs as without the policy.
 
 ```yaml
 on:
@@ -26,29 +33,20 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
-      - name: Baseline Range and Allowed Level
-        id: policy
-        env:
-          BASE_REF: ${{ github.base_ref }}
-          MILESTONE: ${{ github.event.pull_request.milestone.title }}
-        run: |
-          if [[ "$BASE_REF" =~ ^release/([0-9]+)\.([0-9]+)\.x$ ]]; then
-            major=${BASH_REMATCH[1]}; minor=${BASH_REMATCH[2]}
-            range="[$major.$minor,$major.$((minor + 1)))"
-            allowed='patch'
-          else
-            range='[0,)'
-            allowed='minor'
-            if [[ "$MILESTONE" =~ ^[0-9]+\.0\.0$ ]]; then allowed='major'; fi
-          fi
-          { echo "range=$range"; echo "allowed=$allowed"; } >> "$GITHUB_OUTPUT"
-      - name: Check the Plugin Contract
-        env:
-          RANGE: ${{ steps.policy.outputs.range }}
-          ALLOWED: ${{ steps.policy.outputs.allowed }}
-        # -U: a release published since the cached metadata was written is seen.
-        run: mvn -B -ntp -U verify -Dpinkypromise.baselineVersion="$RANGE" -Dpinkypromise.allowedLevel="$ALLOWED"
+      # -U: a release published since the cached metadata was written is seen.
+      - run: mvn -B -ntp -U verify -Dpinkypromise.policy=github
 ```
+
+`check` logs what it derived:
+
+```
+[INFO] GitHub policy: pull request into the release branch release/1.1.x: baseline [1.1,1.2), allowed level patch.
+[INFO] Baseline: 1.1.3, the highest release in [1.1,1.2).
+```
+
+- Release branches named differently: `-Dpinkypromise.releaseBranch=maintenance-X.Y`, where `X` stands for the major and `Y` for the minor version.
+- `baselineVersion`, `baseline`, `allowedLevel` and `targetVersion` set explicitly win over what the policy derives, e.g. `-Dpinkypromise.allowedLevel=major` for a breaking pull request without a milestone.
+- Another policy (other branch names, other CI) passes `-Dpinkypromise.baselineVersion` and `-Dpinkypromise.allowedLevel` itself; see [Baseline range](configuration.md#baseline-range).
 
 The Markdown report lands in the job summary (`githubSummary`), violations are annotated at the changed lines of the contract file (`githubAnnotations`), and the JSON is in `target/pinkypromise-report.json`. Pin the actions by commit SHA in your own workflow.
 
