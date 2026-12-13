@@ -26,6 +26,7 @@ src/main/java/dev/nichar/pinkypromise/
                              # embedded contract (DescriptorReader) and the committed file format (ContractFormat)
   compare/                   # The rules: ContractComparator, TypeCompatibility, Versions, Level, Change
   report/                    # Report (console, Markdown, JSON) and Json
+  policy/                    # GitHubPolicy (baseline and allowed level of a GitHub pull request), EventJson
 src/main/contract/plugin-contract.txt  # This plugin's own committed contract (dogfooding)
 src/test/java                # Unit tests (JUnit 5, AssertJ)
 src/test/resources/facepalm  # facepalm's plugin.xml and committed dump: format parity test (DescriptorReaderTest)

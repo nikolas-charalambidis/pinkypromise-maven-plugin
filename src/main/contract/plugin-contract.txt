@@ -13,6 +13,8 @@ param check.githubAnnotations type=java.lang.Boolean required=false property=pin
 param check.githubSummary type=boolean required=false property=pinkypromise.githubSummary default=true
 param check.ignores type=java.util.List required=false
 param check.outputDirectory type=java.io.File required=false property=pinkypromise.outputDirectory default=${project.build.directory}
+param check.policy type=java.lang.String required=false property=pinkypromise.policy
+param check.releaseBranch type=java.lang.String required=false property=pinkypromise.releaseBranch default=release/X.Y.x
 param check.skip type=boolean required=false property=pinkypromise.skip default=false
 param check.targetVersion type=java.lang.String required=false property=pinkypromise.targetVersion
 goal dump phase=process-classes requiresProject=true aggregator=false threadSafe=true

@@ -80,7 +80,7 @@ In CI, pass the last release and the version being built:
 mvn verify -Dpinkypromise.baselineVersion=1.1.1 -Dpinkypromise.targetVersion=1.1.2
 ```
 
-`baselineVersion` also takes a range such as `[1.1,1.2)` and then uses the highest release in it. On a maintenance branch, `-Dpinkypromise.allowedLevel=patch` can be used instead of the target version. [CI setup](docs/ci.md) has a GitHub Actions job that derives both from the branch. A failing check lists each change with its level, and on GitHub Actions also annotates the changed lines of the contract file:
+`baselineVersion` also takes a range such as `[1.1,1.2)` and then uses the highest release in it. On a maintenance branch, `-Dpinkypromise.allowedLevel=patch` can be used instead of the target version. On GitHub Actions, `-Dpinkypromise.policy=github` derives both from the pull request's base branch and milestone; see [CI setup](docs/ci.md). A failing check lists each change with its level, and on GitHub Actions also annotates the changed lines of the contract file:
 
 ```
 [INFO] Plugin contract compared with 1.1.1: 1 change(s).

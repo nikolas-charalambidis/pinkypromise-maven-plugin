@@ -462,6 +462,28 @@ class PinkypromiseIT {
     }
 
     /**
+     * {@code policy=github} on a pull request into {@code release/1.0.x}: the failsafe configuration in this
+     * project's {@code pom.xml} sets {@code GITHUB_EVENT_NAME} and {@code GITHUB_BASE_REF} for the fixture builds. The
+     * baseline is the latest 1.0 release and only patch changes are allowed, so the added parameter fails.
+     */
+    @MavenTest
+    @Order(11)
+    @MavenProjectSources(sources = NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.policy", content = "github")
+    void github_policy_derives_baseline_and_level(final MavenExecutionResult result) {
+        assertThat(result).isFailure();
+
+        assertThat(result).out().info()
+            .contains("GitHub policy: pull request into the release branch release/1.0.x: baseline [1.0,1.1), "
+                + "allowed level patch.", "Baseline: 1.0.0, the highest release in [1.0,1.1).",
+                "Plugin contract compared with 1.0.0: 1 change(s).");
+        assertThat(result).out().error()
+            .anyMatch(line -> line.startsWith("[minor] param greet.greeting: added"))
+            .contains("Needs a minor release, but the target version allows only patch changes.");
+    }
+
+    /**
      * A baseline that declares it cannot carry parameter defaults, as one embedded by an older pinkypromise: the
      * defaults are not compared, but listed once as not comparable.
      */

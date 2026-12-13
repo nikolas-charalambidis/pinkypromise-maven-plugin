@@ -42,6 +42,8 @@ mvn process-classes pinkypromise:dump                                           
 | `baseline` | `pinkypromise.baseline` | check | | Local baseline instead: a plugin JAR (its embedded contract when it has one, otherwise its `plugin.xml`), a `plugin.xml` or a contract file. Needs `allowedLevel`. Useful offline. |
 | `targetVersion` | `pinkypromise.targetVersion` | check | project version | Version being released. The allowed level is the step from the baseline (below 1.0.0, a minor step allows major, a patch step minor). Set it when the project version is a CI-friendly placeholder such as `0.0.0-SNAPSHOT`. |
 | `allowedLevel` | `pinkypromise.allowedLevel` | check | | `patch`, `minor` or `major`, instead of `targetVersion`. |
+| `policy` | `pinkypromise.policy` | check | | `github`: on a GitHub Actions pull request, derive `baselineVersion` and `allowedLevel` from the base branch and the milestone; see [CI setup](ci.md#github-actions). Explicit `baselineVersion`, `baseline`, `allowedLevel` and `targetVersion` win. |
+| `releaseBranch` | `pinkypromise.releaseBranch` | check | `release/X.Y.x` | The release branches of `policy=github`: `X` stands for the major and `Y` for the minor version, every other character is literal. |
 | `ignores` | | check | | Accepted changes; see [Ignores](#ignores). |
 | `behaviorChanges` | | check | | Behavior changes the descriptor cannot show; see [Behavior changes](#behavior-changes). |
 | `failOnViolation` | `pinkypromise.failOnViolation` | check | `true` | Fail, or only warn. |

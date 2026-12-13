@@ -361,6 +361,13 @@
                         <!-- The Maven installation itf runs the fixture builds with (see its.maven.home). -->
                         <maven.home>${its.maven.home}</maven.home>
                     </systemPropertyVariables>
+                    <!-- A pull request into release/1.0.x, inherited by the fixture builds, for the IT of
+                         pinkypromise.policy=github (itf cannot set environment variables per test). Only that policy
+                         reads them. -->
+                    <environmentVariables>
+                        <GITHUB_EVENT_NAME>pull_request</GITHUB_EVENT_NAME>
+                        <GITHUB_BASE_REF>release/1.0.x</GITHUB_BASE_REF>
+                    </environmentVariables>
                 </configuration>
                 <executions>
                     <execution>
