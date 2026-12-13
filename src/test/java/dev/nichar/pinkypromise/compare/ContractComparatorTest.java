@@ -8,7 +8,9 @@ package dev.nichar.pinkypromise.compare;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nichar.pinkypromise.Ignore;
+import dev.nichar.pinkypromise.contract.Contract;
 import dev.nichar.pinkypromise.contract.ContractFormat;
+import dev.nichar.pinkypromise.contract.Schema;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -172,5 +174,58 @@ class ContractComparatorTest {
         List<Change> changes = compare(BASE, after, new Ignore("run.skip", "type", "Not this one."));
 
         assertThat(ContractComparator.level(changes)).isEqualTo(Level.MAJOR);
+    }
+
+    /** The schema of a baseline embedded by an older pinkypromise, without {@code param} {@code default}. */
+    private static final String OLDER_SCHEMA = """
+                                               # keys plugin: goalPrefix requiredJavaVersion requiredMavenVersion
+                                               # keys goal: phase requiresProject aggregator threadSafe
+                                               # keys param: type required property
+                                               """;
+
+    @Test
+    void keysTheBaselineCannotHaveAreNotCompared() {
+        String after = BASE.replace("default=false", "default=true").replace("threadSafe=true",
+            "threadSafe=true deprecated=true");
+        Contract baseline = ContractFormat.parse(OLDER_SCHEMA + BASE.replace(" default=false", ""));
+        Contract current = ContractFormat.parse(after);
+
+        assertThat(ContractComparator.compare(baseline, current, List.of())).isEmpty();
+        assertThat(ContractComparator.notComparable(baseline, current))
+            .containsExactly("goal key deprecated", "param key default");
+    }
+
+    @Test
+    void keysOnlyANewerBaselineHasAreNotCompared() {
+        Contract baseline = ContractFormat.parse(OLDER_SCHEMA.replace("property", "property default") + BASE);
+        Contract current = ContractFormat.parse(OLDER_SCHEMA + BASE.replace(" default=false", ""));
+
+        assertThat(ContractComparator.compare(baseline, current, List.of())).isEmpty();
+        assertThat(ContractComparator.notComparable(baseline, current)).containsExactly("param key default");
+    }
+
+    @Test
+    void linesOfAKindTheBaselineCannotHaveAreNotCompared() {
+        Contract baseline = ContractFormat.parse(
+            """
+            # keys plugin: goalPrefix requiredJavaVersion requiredMavenVersion
+            # keys goal: phase requiresProject aggregator threadSafe deprecated
+            plugin demo goalPrefix=demo requiredJavaVersion=17 requiredMavenVersion=3.6.3
+            goal run phase=verify requiresProject=true aggregator=false threadSafe=true
+            """);
+        Contract current = ContractFormat.parse(BASE);
+
+        assertThat(ContractComparator.compare(baseline, current, List.of())).isEmpty();
+        assertThat(ContractComparator.notComparable(baseline, current)).containsExactly("param lines");
+    }
+
+    @Test
+    void sameSchemasCompareEverything() {
+        Contract baseline = ContractFormat.parse(Schema.DESCRIPTOR.format() + BASE);
+        Contract current = ContractFormat.parse(BASE.replace("default=false", "default=true"));
+
+        assertThat(ContractComparator.compare(baseline, current, List.of())).extracting(Change::describe)
+            .containsExactly("param run.skip: default changed from false to true");
+        assertThat(ContractComparator.notComparable(baseline, current)).isEmpty();
     }
 }

@@ -16,8 +16,13 @@ import com.soebes.itf.jupiter.extension.MavenTest;
 import com.soebes.itf.jupiter.extension.SystemProperty;
 import com.soebes.itf.jupiter.maven.MavenExecutionResult;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -34,7 +39,9 @@ import org.junit.jupiter.api.TestMethodOrder;
  * and run one after another, as Maven 3.6.3 does not lock a shared repository. The shared repository also carries
  * the baseline release: {@link #baseline_release_is_installed} installs version 1.0.0 of the {@code next_release}
  * plugin first, which the {@code resolved_*} tests resolve with {@code baselineVersion=1.0.0}, the way a release in a
- * remote repository is resolved. Running a {@code resolved_*} test alone fails.
+ * remote repository is resolved. Running a {@code resolved_*} test alone fails. Likewise,
+ * {@link #embedded_release_is_installed} installs version 1.0.0 of the {@code embedded_next_release} plugin with its
+ * contract embedded, for {@link #embedded_baseline_is_compared}.
  * <p>
  * Most tests build the shared {@code greeter} fixture with different {@code -D} properties and profiles: version
  * 1.1.0 of a plugin, with local baseline contracts of 1.0.0 in {@code baselines/}.
@@ -51,6 +58,11 @@ class PinkypromiseIT {
      * Release 1.1.0 of the plugin {@code baseline_release_is_installed} installs as 1.0.0, with {@code check} bound.
      */
     private static final String NEXT_RELEASE = "dev/nichar/pinkypromise/PinkypromiseIT/next_release";
+
+    /**
+     * Release 1.1.0 of the plugin {@code embedded_release_is_installed} installs as 1.0.0, with its contract embedded.
+     */
+    private static final String EMBEDDED_NEXT_RELEASE = "dev/nichar/pinkypromise/PinkypromiseIT/embedded_next_release";
 
     /** The verdict when the change needs a major release but the target allows only minor changes. */
     private static final String MAJOR_VERDICT = "Needs a major release, but the target version allows only minor "
@@ -297,10 +309,13 @@ class PinkypromiseIT {
     void resolved_baseline_allows_minor_change(final MavenExecutionResult result) throws IOException {
         assertThat(result).isSuccessful();
 
+        // Release 1.0.0 has no embedded contract: its plugin.xml is the baseline, as before pinkypromise:embed.
         assertThat(result).out().info()
-            .contains("Plugin contract compared with 1.0.0: 1 change(s).")
+            .contains("Baseline contract: META-INF/maven/plugin.xml in release-maven-plugin-1.0.0.jar.",
+                "Plugin contract compared with 1.0.0: 1 change(s).")
             .anyMatch(line -> line.startsWith("[minor] param greet.greeting: added"))
-            .contains("Needs: minor (allowed: minor).");
+            .contains("Needs: minor (allowed: minor).")
+            .noneMatch(line -> line.startsWith("Not comparable"));
         Assertions.assertThat(Files.readString(project(result).resolve("target/pinkypromise-report.json")))
             .contains("\"baseline\": \"1.0.0\"");
     }
@@ -401,6 +416,72 @@ class PinkypromiseIT {
     }
 
     /**
+     * Installs release 1.0.0 with its contract embedded by {@code pinkypromise:embed} into the shared local
+     * repository, for {@link #embedded_baseline_is_compared}.
+     */
+    @MavenTest
+    @Order(9)
+    @MavenGoal("install")
+    void embedded_release_is_installed(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info().anyMatch(line -> line.startsWith("Contract embedded: ")
+            && line.replace('\\', '/').endsWith("target/classes/META-INF/pinkypromise/plugin-contract.txt"));
+        final var jar = result.getMavenProjectResult().getTargetCacheDirectory()
+            .resolve("dev/nichar/it/embedded-maven-plugin/1.0.0/embedded-maven-plugin-1.0.0.jar");
+        Assertions.assertThat(embeddedContract(jar))
+            .contains("param greet.name type=java.lang.String required=false property=greet.name default=World")
+            .noneMatch(line -> line.contains("greet.greeting"));
+    }
+
+    /**
+     * Release 1.1.0 compared with 1.0.0 through the contract embedded in the 1.0.0 JAR. The 1.1.0 JAR embeds its own
+     * contract, equal to the contract file {@code dump} writes apart from comments.
+     */
+    @MavenTest
+    @Order(10)
+    @MavenProjectSources(sources = EMBEDDED_NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "1.0.0")
+    void embedded_baseline_is_compared(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .contains(
+                "Baseline contract: META-INF/pinkypromise/plugin-contract.txt in embedded-maven-plugin-1.0.0.jar.",
+                "Plugin contract compared with 1.0.0: 1 change(s).", "Needs: minor (allowed: minor).")
+            .anyMatch(line -> line.startsWith("[minor] param greet.greeting: added"))
+            .noneMatch(line -> line.startsWith("Not comparable"));
+        final var embedded = embeddedContract(project(result).resolve("target/embedded-maven-plugin-1.1.0.jar"));
+        final var committed = Files.readAllLines(project(result).resolve("src/main/contract/plugin-contract.txt"));
+        Assertions.assertThat(embedded).anyMatch(line -> line.startsWith("# keys param: "));
+        Assertions.assertThat(withoutComments(embedded)).isEqualTo(withoutComments(committed))
+            .contains(
+                "param greet.greeting type=java.lang.String required=false property=greet.greeting default=Hello");
+    }
+
+    /**
+     * A baseline that declares it cannot carry parameter defaults, as one embedded by an older pinkypromise: the
+     * defaults are not compared, but listed once as not comparable.
+     */
+    @MavenTest
+    @MavenProjectSources(sources = GREETER)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baseline", content = "baselines/older-schema.txt")
+    @SystemProperty(value = "pinkypromise.allowedLevel", content = "minor")
+    void check_leaves_out_keys_the_baseline_cannot_have(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .contains("Plugin contract compared with older-schema.txt: 1 change(s).",
+                "Not comparable with older-schema.txt, as only one of the contracts can have them: param key default.",
+                "Needs: minor (allowed: minor).")
+            .anyMatch(line -> line.startsWith("[minor] param greet.greeting: added"));
+        Assertions.assertThat(Files.readString(project(result).resolve("target/pinkypromise-report.json")))
+            .contains("\"notComparable\": [\"param key default\"]");
+    }
+
+    /**
      * GitHub annotations are printed to standard output at the start of a line, without the Maven log prefix, on
      * every Maven version; Maven 4 would prefix {@code System.out} of plugins with {@code [INFO] [stdout]}. Outside
      * GitHub Actions there is no workspace, so they carry no file; on GitHub Actions the
@@ -421,6 +502,23 @@ class PinkypromiseIT {
             .anyMatch(line -> line.startsWith("::warning ") && line.endsWith("title=Plugin contract (major)::param "
                 + "greet.name: property changed from name to greet.name (builds that set -Dname are silently "
                 + "ignored)"));
+    }
+
+    /**
+     * The lines of the contract embedded in a plugin JAR.
+     */
+    private static List<String> embeddedContract(final Path jar) throws IOException {
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            final ZipEntry entry = zip.getEntry("META-INF/pinkypromise/plugin-contract.txt");
+            Assertions.assertThat(entry).as("embedded contract in %s", jar).isNotNull();
+            try (InputStream in = zip.getInputStream(entry)) {
+                return List.of(new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\\R"));
+            }
+        }
+    }
+
+    private static List<String> withoutComments(final List<String> lines) {
+        return lines.stream().filter(line -> !line.isBlank() && !line.startsWith("#")).toList();
     }
 
     /**

@@ -53,7 +53,7 @@ import org.eclipse.aether.version.Version;
  * </p>
  */
 @Mojo(name = "check", defaultPhase = LifecyclePhase.VERIFY, threadSafe = true)
-public class CheckMojo extends AbstractContractMojo {
+public class CheckMojo extends AbstractContractFileMojo {
 
     /** Environment variable of the GitHub Actions job summary file. */
     private static final String GITHUB_STEP_SUMMARY = "GITHUB_STEP_SUMMARY";
@@ -182,7 +182,7 @@ public class CheckMojo extends AbstractContractMojo {
         changes.addAll(declaredChanges(old, current, version));
 
         String label = version != null ? version : baseline.getName();
-        Report report = new Report(label, changes, allowed);
+        Report report = new Report(label, changes, allowed, ContractComparator.notComparable(old, current));
         log(report);
         write(report);
         annotate(report);
@@ -298,6 +298,7 @@ public class CheckMojo extends AbstractContractMojo {
             getLog().debug("Baseline " + coordinates + ": " + file);
         }
         try {
+            getLog().info("Baseline contract: " + DescriptorReader.source(file.toPath()) + ".");
             return DescriptorReader.readAny(file.toPath());
         } catch (IOException | IllegalArgumentException e) {
             throw new MojoExecutionException("Cannot read the baseline " + file + ": " + e.getMessage(), e);
@@ -346,6 +347,9 @@ public class CheckMojo extends AbstractContractMojo {
     private void log(Report report) {
         getLog().info("Plugin contract compared with " + report.baseline() + ": " + report.changes().size()
             + " change(s).");
+        if (report.notComparableNote() != null) {
+            getLog().info(report.notComparableNote());
+        }
         List<String> lines = report.consoleLines();
         for (int i = 0; i < lines.size(); i++) {
             Change change = report.changes().get(i);

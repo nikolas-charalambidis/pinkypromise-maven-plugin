@@ -4,9 +4,10 @@
 
 | Goal | Default phase | What it does |
 |---|---|---|
-| `pinkypromise:check` | `verify` | Compares the built `plugin.xml` with the baseline release and fails when the needed SemVer level exceeds the allowed one. Without a baseline it does nothing. |
+| `pinkypromise:check` | `verify` | Compares the built `plugin.xml` with the baseline release (its embedded contract, otherwise its `plugin.xml`) and fails when the needed SemVer level exceeds the allowed one. Without a baseline it does nothing. |
 | `pinkypromise:dump` | `process-classes` | Writes the contract as a committed, human-readable file, one line per goal and parameter. See [Contract file](contract-file.md). |
 | `pinkypromise:verify-dump` | `verify` | Fails when the committed contract file is stale, so every contract change is a reviewed diff. |
+| `pinkypromise:embed` | `process-classes` | Writes the contract to `META-INF/pinkypromise/plugin-contract.txt` in the build output, so it is packaged into the JAR and later releases are compared with it. See [Embedded contract](contract-file.md#embedded-contract). |
 
 Goals only run on `maven-plugin` projects; others are skipped.
 
@@ -18,6 +19,7 @@ Goals only run on `maven-plugin` projects; others are skipped.
     <executions>
         <execution>
             <goals>
+                <goal>embed</goal>
                 <goal>check</goal>
                 <goal>verify-dump</goal>
             </goals>
@@ -37,7 +39,7 @@ mvn process-classes pinkypromise:dump                                           
 | Parameter | Property | Goal | Default | Description |
 |---|---|---|---|---|
 | `baselineVersion` | `pinkypromise.baselineVersion` | check | | Released version to compare with, resolved as `groupId:artifactId:jar:version` from the project and plugin repositories. A version range such as `[1.1,1.2)` or `[0,)` selects the highest release in it; see [Baseline range](#baseline-range). |
-| `baseline` | `pinkypromise.baseline` | check | | Local baseline instead: a plugin JAR, a `plugin.xml` or a contract file. Needs `allowedLevel`. Useful offline. |
+| `baseline` | `pinkypromise.baseline` | check | | Local baseline instead: a plugin JAR (its embedded contract when it has one, otherwise its `plugin.xml`), a `plugin.xml` or a contract file. Needs `allowedLevel`. Useful offline. |
 | `targetVersion` | `pinkypromise.targetVersion` | check | project version | Version being released. The allowed level is the step from the baseline (below 1.0.0, a minor step allows major, a patch step minor). Set it when the project version is a CI-friendly placeholder such as `0.0.0-SNAPSHOT`. |
 | `allowedLevel` | `pinkypromise.allowedLevel` | check | | `patch`, `minor` or `major`, instead of `targetVersion`. |
 | `ignores` | | check | | Accepted changes; see [Ignores](#ignores). |
@@ -46,8 +48,10 @@ mvn process-classes pinkypromise:dump                                           
 | `outputDirectory` | `pinkypromise.outputDirectory` | check | `${project.build.directory}` | Where `pinkypromise-report.md` and `pinkypromise-report.json` go. |
 | `githubSummary` | `pinkypromise.githubSummary` | check | `true` | Append the Markdown report to `$GITHUB_STEP_SUMMARY` when set. |
 | `githubAnnotations` | `pinkypromise.githubAnnotations` | check | on GitHub Actions | Print GitHub annotations for a violation; see [Reports](#reports). Not set: only when `GITHUB_ACTIONS=true`. |
-| `contractFile` | `pinkypromise.contractFile` | all | `src/main/contract/plugin-contract.txt` | The committed contract. `check` uses it to place annotations at the changed lines. |
+| `contractFile` | `pinkypromise.contractFile` | check, dump, verify-dump | `src/main/contract/plugin-contract.txt` | The committed contract. `check` uses it to place annotations at the changed lines. |
 | `skip` | `pinkypromise.skip` | all | `false` | Skip. |
+
+`embed` takes only `skip`; it always writes to `${project.build.outputDirectory}/META-INF/pinkypromise/plugin-contract.txt`, where `check` looks for it.
 
 `allowedLevel` and `targetVersion` are mutually exclusive. With a local `baseline` the baseline version is unknown, so `allowedLevel` is required.
 
@@ -111,7 +115,7 @@ It counts like a detected change as long as the baseline is older than `since`, 
 
 ## Reports
 
-`check` logs one line per change and writes `pinkypromise-report.md` and `pinkypromise-report.json` to `outputDirectory`. On GitHub Actions the Markdown report is appended to the job summary.
+`check` logs which contract of the baseline it read (`Baseline contract: META-INF/pinkypromise/plugin-contract.txt in ...jar.`), one line per change, and a `Not comparable with ...` line for the keys only one of the contracts can have (see [Embedded contract](contract-file.md#embedded-contract)); it writes `pinkypromise-report.md` and `pinkypromise-report.json` to `outputDirectory`. On GitHub Actions the Markdown report is appended to the job summary.
 
 On GitHub Actions a violation is also printed as annotations: one for the verdict and one per change that needs more than allowed, at its line of the committed contract file when the line is there, so it shows in the pull request diff. They are errors, or warnings with `failOnViolation=false`. GitHub shows only the first annotations of a step, so the verdict comes first.
 

@@ -7,6 +7,7 @@ package dev.nichar.pinkypromise.contract;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -39,6 +40,9 @@ public final class DescriptorReader {
     /** Location of the plugin descriptor inside a plugin JAR. */
     public static final String DESCRIPTOR_PATH = "META-INF/maven/plugin.xml";
 
+    /** Location of the contract that {@code pinkypromise:embed} writes into a plugin JAR. */
+    public static final String EMBEDDED_PATH = "META-INF/pinkypromise/plugin-contract.txt";
+
     /** A configuration value that is only a {@code ${property}} reference, i.e. a {@code -D} property. */
     private static final Pattern PROPERTY = Pattern.compile("^\\$\\{([^}]+)}$");
 
@@ -66,14 +70,39 @@ public final class DescriptorReader {
     }
 
     /**
-     * Reads the contract of the descriptor in a plugin JAR.
+     * Tells where {@link #readAny(Path)} reads the contract of a file from.
+     *
+     * @param file a {@code .xml} descriptor, a {@code .jar}, or a contract file
+     * @return the file name, for a JAR prefixed with the entry, e.g.
+     * {@code META-INF/pinkypromise/plugin-contract.txt in demo-1.0.0.jar}
+     * @throws IOException when the JAR cannot be read
+     */
+    public static String source(Path file) throws IOException {
+        String name = file.getFileName().toString();
+        if (!name.endsWith(".jar")) {
+            return name;
+        }
+        try (ZipFile zip = new ZipFile(file.toFile())) {
+            return (zip.getEntry(EMBEDDED_PATH) != null ? EMBEDDED_PATH : DESCRIPTOR_PATH) + " in " + name;
+        }
+    }
+
+    /**
+     * Reads the contract of a plugin JAR: the embedded contract written by {@code pinkypromise:embed} when the JAR has
+     * one, otherwise the plugin descriptor.
      *
      * @param jar the plugin JAR
      * @return the contract
-     * @throws IOException when the JAR has no descriptor or it cannot be parsed
+     * @throws IOException when the JAR has neither or it cannot be parsed
      */
     public static Contract readJar(Path jar) throws IOException {
         try (ZipFile zip = new ZipFile(jar.toFile())) {
+            ZipEntry embedded = zip.getEntry(EMBEDDED_PATH);
+            if (embedded != null) {
+                try (InputStream in = zip.getInputStream(embedded)) {
+                    return ContractFormat.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+                }
+            }
             ZipEntry entry = zip.getEntry(DESCRIPTOR_PATH);
             if (entry == null) {
                 throw new IOException("No " + DESCRIPTOR_PATH + " in " + jar + "; is it a Maven plugin?");

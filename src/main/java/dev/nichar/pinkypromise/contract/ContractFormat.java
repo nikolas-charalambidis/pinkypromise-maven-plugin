@@ -14,7 +14,8 @@ import java.util.regex.Pattern;
 /**
  * The committed contract file: one line per entry, {@code <kind> <name> key=value ...}. Values with whitespace or
  * quotes, and empty values, are quoted; a quote inside is escaped with a backslash, other backslashes are literal (so
- * a quoted value cannot end with a backslash). Lines starting with {@code #} and blank lines are comments.
+ * a quoted value cannot end with a backslash). Lines starting with {@code #} and blank lines are comments; comment
+ * lines starting with {@code # keys } declare the {@link Schema} of an embedded contract.
  *
  * <pre>
  * plugin facepalm-maven-plugin goalPrefix=facepalm requiredJavaVersion=17 requiredMavenVersion=3.6.3
@@ -71,7 +72,8 @@ public final class ContractFormat {
     }
 
     /**
-     * Parses a contract file.
+     * Parses a contract file. Its schema comes from its {@code # keys} comment lines; a file without them, e.g. one
+     * written by {@code pinkypromise:dump}, has the keys of a plugin descriptor.
      *
      * @param text the file content
      * @return the contract
@@ -91,7 +93,8 @@ public final class ContractFormat {
                 throw new IllegalArgumentException("Line " + number + ": " + e.getMessage(), e);
             }
         }
-        return new Contract(entries);
+        Schema schema = Schema.parse(text);
+        return new Contract(entries, schema != null ? schema : Schema.DESCRIPTOR);
     }
 
     private static Entry parseLine(String line) {

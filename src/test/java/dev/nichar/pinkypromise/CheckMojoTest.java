@@ -9,6 +9,7 @@ import static dev.nichar.pinkypromise.MojoHarness.set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.nichar.pinkypromise.contract.Schema;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -263,6 +264,50 @@ class CheckMojoTest {
             "<behaviorChange> of unknown goal or parameter 'other'; use 'plugin', a goal or goal.parameter.");
         assertThat(harness.lines("debug")).anyMatch(line -> line.startsWith("Baseline dev.nichar.it:"))
             .anyMatch(line -> line.startsWith("Already in the baseline: run.name since 1.0.0"));
+    }
+
+    /**
+     * The embedded contract of the baseline JAR wins over its descriptor, which here has no change at all.
+     */
+    @Test
+    void readsTheEmbeddedContractOfTheBaseline() throws Exception {
+        baselineJar = dir.resolve("demo-maven-plugin-1.0.0.jar");
+        try (OutputStream out = Files.newOutputStream(baselineJar); ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry("META-INF/maven/plugin.xml"));
+            zip.write(MojoHarness.DESCRIPTOR.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("META-INF/pinkypromise/plugin-contract.txt"));
+            zip.write(("# Embedded\n" + Schema.DESCRIPTOR.format() + COMPATIBLE).getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        set(mojo, "baselineVersion", "1.0.0");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains(
+            "Baseline contract: META-INF/pinkypromise/plugin-contract.txt in demo-maven-plugin-1.0.0.jar.",
+            "Plugin contract compared with 1.0.0: 1 change(s).", "[minor] param run.greeting: added (new param)")
+            .noneMatch(line -> line.startsWith("Not comparable"));
+        assertThat(report("json")).contains("\"notComparable\": [],");
+    }
+
+    /**
+     * A baseline that cannot have a key: the key is not compared, but listed once.
+     */
+    @Test
+    void keysTheBaselineCannotHaveAreNotComparable() throws Exception {
+        localBaseline("# keys plugin: goalPrefix\n# keys goal:\n# keys param: type required\n"
+            + BREAKING.replaceAll(" property=\\S+ default=\\S+", ""), "minor");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains("Baseline contract: baseline.txt.",
+            "Plugin contract compared with baseline.txt: 1 change(s).",
+            "Not comparable with baseline.txt, as only one of the contracts can have them: param key property, "
+                + "param key default.",
+            "[minor] param run.greeting: added (new param)", "Needs: minor (allowed: minor).");
+        assertThat(report("md")).contains("Not comparable with baseline.txt");
+        assertThat(report("json")).contains("\"notComparable\": [\"param key property\", \"param key default\"],");
     }
 
     @Test

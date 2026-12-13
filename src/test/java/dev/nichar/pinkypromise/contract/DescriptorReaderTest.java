@@ -157,6 +157,43 @@ class DescriptorReaderTest {
     }
 
     @Test
+    void prefersTheEmbeddedContractOfAJar(@TempDir Path dir) throws IOException {
+        String xml = "<plugin><artifactId>demo</artifactId><goalPrefix>d</goalPrefix></plugin>";
+        String embedded = "# Plugin contract of demo\n# keys plugin: goalPrefix\nplugin demo goalPrefix=embedded\n";
+        Path jar = dir.resolve("demo-1.0.0.jar");
+        try (OutputStream out = Files.newOutputStream(jar); ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry(DescriptorReader.DESCRIPTOR_PATH));
+            zip.write(xml.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry(DescriptorReader.EMBEDDED_PATH));
+            zip.write(embedded.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+
+        Contract contract = DescriptorReader.readAny(jar);
+
+        assertThat(ContractFormat.format(contract)).isEqualTo("plugin demo goalPrefix=embedded\n");
+        assertThat(contract.schema().keys()).containsOnlyKeys(Kind.PLUGIN);
+        assertThat(DescriptorReader.source(jar))
+            .isEqualTo("META-INF/pinkypromise/plugin-contract.txt in demo-1.0.0.jar");
+    }
+
+    @Test
+    void namesTheSourceOfAContract(@TempDir Path dir) throws IOException {
+        String xml = "<plugin><artifactId>demo</artifactId></plugin>";
+        Path jar = dir.resolve("demo.jar");
+        try (OutputStream out = Files.newOutputStream(jar); ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry(DescriptorReader.DESCRIPTOR_PATH));
+            zip.write(xml.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+
+        assertThat(DescriptorReader.source(jar)).isEqualTo("META-INF/maven/plugin.xml in demo.jar");
+        assertThat(DescriptorReader.readAny(jar).schema()).isEqualTo(Schema.DESCRIPTOR);
+        assertThat(DescriptorReader.source(dir.resolve("contract.txt"))).isEqualTo("contract.txt");
+    }
+
+    @Test
     void failsOnAJarWithoutDescriptor(@TempDir Path dir) throws IOException {
         Path jar = dir.resolve("empty.jar");
         try (OutputStream out = Files.newOutputStream(jar); ZipOutputStream zip = new ZipOutputStream(out)) {

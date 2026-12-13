@@ -1,0 +1,8 @@
+# Contract of 1.0.0, embedded by an older pinkypromise that could not carry parameter defaults (no "default" below).
+# keys plugin: goalPrefix requiredJavaVersion requiredMavenVersion
+# keys goal: phase requiresProject aggregator threadSafe deprecated
+# keys param: alias type required property expression deprecated
+plugin greeter-maven-plugin goalPrefix=greeter requiredJavaVersion=17 requiredMavenVersion=3.6.3
+goal greet phase=validate requiresProject=true aggregator=false threadSafe=true
+param greet.name type=java.lang.String required=false property=greet.name
+param greet.skip type=boolean required=false property=greet.skip

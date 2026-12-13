@@ -59,9 +59,22 @@ class ReportTest {
                                               "level": "none",
                                               "allowed": "patch",
                                               "violated": false,
+                                              "notComparable": [],
                                               "changes": []
                                             }
                                             """);
+    }
+
+    @Test
+    void notComparable() {
+        Report report = new Report("1.0.0", List.of(ADDED), Level.MINOR, List.of("param key example", "type lines"));
+
+        assertThat(report.notComparableNote())
+            .isEqualTo("Not comparable with 1.0.0, as only one of the contracts can have them: param key example, "
+                + "type lines.");
+        assertThat(report.markdown()).contains("\n" + report.notComparableNote() + "\n");
+        assertThat(report.json()).contains("\"notComparable\": [\"param key example\", \"type lines\"],\n");
+        assertThat(new Report("1.0.0", List.of(), Level.MINOR).notComparableNote()).isNull();
     }
 
     @Test

@@ -10,7 +10,9 @@ import dev.nichar.pinkypromise.contract.Contract;
 import dev.nichar.pinkypromise.contract.ContractFormat;
 import dev.nichar.pinkypromise.contract.Entry;
 import dev.nichar.pinkypromise.contract.Kind;
+import dev.nichar.pinkypromise.contract.Schema;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +40,11 @@ import java.util.Set;
  * <li>Minimum Java or Maven version raised or newly set: major; lowered or dropped: minor.</li>
  * <li>Any other attribute: major, to be on the safe side.</li>
  * </ul>
+ * <p>
+ * A kind of line or a key that only one of the contracts can carry ({@link Contract#schema()}) is not compared: a
+ * baseline read from a plugin descriptor, or embedded by an older pinkypromise, cannot have the newer ones. They are
+ * left out and listed once by {@link #notComparable(Contract, Contract)}, not reported as added or removed.
+ * </p>
  */
 public final class ContractComparator {
 
@@ -53,8 +60,8 @@ public final class ContractComparator {
      * @return the changes, in contract order, with ignores applied
      */
     public static List<Change> compare(Contract baseline, Contract current, List<Ignore> ignores) {
-        Map<String, Entry> before = baseline.byId();
-        Map<String, Entry> after = current.byId();
+        Map<String, Entry> before = comparable(baseline, current.schema()).byId();
+        Map<String, Entry> after = comparable(current, baseline.schema()).byId();
         Set<String> ids = new LinkedHashSet<>(before.keySet());
         ids.addAll(after.keySet());
 
@@ -80,6 +87,31 @@ public final class ContractComparator {
     }
 
     /**
+     * Returns what {@link #compare(Contract, Contract, List)} leaves out because only one of the contracts can carry
+     * it: the kinds of lines and the keys that occur in either contract and only one of the schemas declares.
+     *
+     * @param baseline the contract of the last release
+     * @param current the contract being built
+     * @return e.g. {@code param key example} or {@code type lines}, in contract order; empty when everything compares
+     */
+    public static List<String> notComparable(Contract baseline, Contract current) {
+        Schema one = baseline.schema();
+        Schema other = current.schema();
+        Set<String> left = new LinkedHashSet<>();
+        for (Contract contract : List.of(current, baseline)) {
+            for (Entry entry : contract.entries()) {
+                if (one.comparable(other, entry.kind())) {
+                    entry.attributes().keySet().stream().filter(key -> !one.comparable(other, entry.kind(), key))
+                        .forEach(key -> left.add(entry.kind().keyword() + " key " + key));
+                } else {
+                    left.add(entry.kind().keyword() + " lines");
+                }
+            }
+        }
+        return List.copyOf(left);
+    }
+
+    /**
      * Returns the level the changes need together: the highest level of the changes that are not ignored.
      *
      * @param changes the changes
@@ -91,6 +123,22 @@ public final class ContractComparator {
             level = level.max(change.effectiveLevel());
         }
         return level;
+    }
+
+    /**
+     * Returns a contract without the kinds of lines and the keys that only one of the schemas declares.
+     */
+    private static Contract comparable(Contract contract, Schema other) {
+        Schema schema = contract.schema();
+        List<Entry> kept = new ArrayList<>(contract.entries().size());
+        for (Entry entry : contract.entries()) {
+            if (schema.comparable(other, entry.kind())) {
+                Map<String, String> attributes = new LinkedHashMap<>(entry.attributes());
+                attributes.keySet().removeIf(key -> !schema.comparable(other, entry.kind(), key));
+                kept.add(new Entry(entry.kind(), entry.name(), attributes));
+            }
+        }
+        return new Contract(kept, schema);
     }
 
     private static Change applyIgnores(Change change, List<Ignore> ignores) {

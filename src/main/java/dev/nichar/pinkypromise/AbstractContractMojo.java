@@ -33,14 +33,6 @@ abstract class AbstractContractMojo extends AbstractMojo {
     @Parameter(defaultValue = "${project.build.outputDirectory}/META-INF/maven/plugin.xml", required = true)
     protected File descriptor;
 
-    /**
-     * The committed contract file, written by {@code pinkypromise:dump} and verified by
-     * {@code pinkypromise:verify-dump}.
-     * {@code pinkypromise:check} points its GitHub annotations at the changed lines of this file.
-     */
-    @Parameter(property = "pinkypromise.contractFile", defaultValue = "${project.basedir}/src/main/contract/plugin-contract.txt", required = true)
-    protected File contractFile;
-
     /** Skips the goal. */
     @Parameter(property = "pinkypromise.skip", defaultValue = "false")
     protected boolean skip;

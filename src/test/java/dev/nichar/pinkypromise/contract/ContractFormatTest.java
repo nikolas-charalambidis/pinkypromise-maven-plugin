@@ -51,6 +51,15 @@ class ContractFormatTest {
     }
 
     @Test
+    void readsTheDeclaredSchema() {
+        Contract embedded = ContractFormat.parse("# keys plugin: goalPrefix\n# keys goal:\nplugin p goalPrefix=p\n");
+
+        assertThat(embedded.schema().keys()).containsOnlyKeys(Kind.PLUGIN, Kind.GOAL);
+        assertThat(embedded.entries()).extracting(Entry::id).containsExactly("plugin");
+        assertThat(ContractFormat.parse("plugin p\n").schema()).isEqualTo(Schema.DESCRIPTOR);
+    }
+
+    @Test
     void reportsMalformedLines() {
         assertThatThrownBy(() -> ContractFormat.parse("plugin p\nparam\n")).hasMessageStartingWith("Line 2");
         assertThatThrownBy(() -> ContractFormat.parse("param a.b type\n")).hasMessageContaining("key=value");

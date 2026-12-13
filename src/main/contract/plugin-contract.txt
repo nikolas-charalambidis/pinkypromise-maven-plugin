@@ -19,6 +19,9 @@ goal dump phase=process-classes requiresProject=true aggregator=false threadSafe
 param dump.contractFile type=java.io.File required=true property=pinkypromise.contractFile default=${project.basedir}/src/main/contract/plugin-contract.txt
 param dump.descriptor type=java.io.File required=true default=${project.build.outputDirectory}/META-INF/maven/plugin.xml
 param dump.skip type=boolean required=false property=pinkypromise.skip default=false
+goal embed phase=process-classes requiresProject=true aggregator=false threadSafe=true
+param embed.descriptor type=java.io.File required=true default=${project.build.outputDirectory}/META-INF/maven/plugin.xml
+param embed.skip type=boolean required=false property=pinkypromise.skip default=false
 goal verify-dump phase=verify requiresProject=true aggregator=false threadSafe=true
 param verify-dump.contractFile type=java.io.File required=true property=pinkypromise.contractFile default=${project.basedir}/src/main/contract/plugin-contract.txt
 param verify-dump.descriptor type=java.io.File required=true default=${project.build.outputDirectory}/META-INF/maven/plugin.xml

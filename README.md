@@ -56,6 +56,7 @@ Add it to your plugin's `pom.xml`:
     <executions>
         <execution>
             <goals>
+                <goal>embed</goal>
                 <goal>check</goal>
                 <goal>verify-dump</goal>
             </goals>
@@ -70,6 +71,8 @@ Write the contract file once and commit it; `verify-dump` then keeps it current,
 mvn process-classes pinkypromise:dump
 git add src/main/contract/plugin-contract.txt
 ```
+
+`embed` packages the contract into the plugin JAR, so later releases are compared with the full contract of this one rather than only its `plugin.xml`; see [Embedded contract](docs/contract-file.md#embedded-contract).
 
 In CI, pass the last release and the version being built:
 
@@ -95,7 +98,7 @@ This repository checks its own contract on every build.
 
 ```mermaid
 flowchart LR
-    R[Baseline JAR<br/>from your repositories] --> P1[plugin.xml]
+    R[Baseline JAR<br/>from your repositories] --> P1[embedded contract<br/>or plugin.xml]
     T[Your build] --> P2[plugin.xml]
     P1 --> C[Compare<br/>goals, parameters, properties,<br/>types, defaults, versions]
     P2 --> C
