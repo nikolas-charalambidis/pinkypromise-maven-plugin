@@ -6,6 +6,7 @@
 package dev.nichar.pinkypromise.compare;
 
 import dev.nichar.pinkypromise.Ignore;
+import dev.nichar.pinkypromise.contract.ClassReader;
 import dev.nichar.pinkypromise.contract.Contract;
 import dev.nichar.pinkypromise.contract.ContractFormat;
 import dev.nichar.pinkypromise.contract.DescriptorReader;
@@ -35,6 +36,8 @@ import java.util.Set;
  * <li>Required: optional to required is major, required to optional minor.</li>
  * <li>Type: changes in {@link TypeCompatibility} are a patch, every other change is major.</li>
  * <li>Alias added: minor; removed or changed: major.</li>
+ * <li>Enum constants ({@code values}): each constant removed is major, each constant added minor. Constants where
+ * there were none (the type became an enum, or was not loadable before): minor; no constants any more: major.</li>
  * <li>Deprecated: added is minor, removed is a patch.</li>
  * <li>Default phase or aggregator changed, goal prefix changed: major.</li>
  * <li>Requires a project: now required is major, no longer required minor.</li>
@@ -199,11 +202,44 @@ public final class ContractComparator {
             String to = now.get(key);
             String fromValue = withDefault(old.kind(), key, from);
             String toValue = withDefault(old.kind(), key, to);
-            if (!Objects.equals(fromValue, toValue)) {
+            if (old.kind() == Kind.PARAM && ClassReader.VALUES.equals(key) && from != null && to != null) {
+                compareConstants(old, from, to, changes);
+            } else if (!Objects.equals(fromValue, toValue)) {
                 Rule rule = rule(old.kind(), key, fromValue, toValue);
                 changes.add(new Change(old.kind(), old.name(), key, from, to, rule.level(), rule.reason(), null));
             }
         }
+    }
+
+    /**
+     * Compares the enum constants of a parameter, one change per constant: a configuration that uses a removed
+     * constant fails, an added one is a new option.
+     */
+    private static void compareConstants(Entry old, String from, String to, List<Change> changes) {
+        Set<String> before = constants(from);
+        Set<String> after = constants(to);
+        for (String constant : before) {
+            if (!after.contains(constant)) {
+                changes.add(new Change(old.kind(), old.name(), ClassReader.VALUES, constant, null, Level.MAJOR,
+                    "configurations that use the constant fail", null));
+            }
+        }
+        for (String constant : after) {
+            if (!before.contains(constant)) {
+                changes.add(new Change(old.kind(), old.name(), ClassReader.VALUES, null, constant, Level.MINOR,
+                    "new constant", null));
+            }
+        }
+    }
+
+    private static Set<String> constants(String values) {
+        Set<String> constants = new LinkedHashSet<>();
+        for (String constant : values.split(",")) {
+            if (!constant.isBlank()) {
+                constants.add(constant.strip());
+            }
+        }
+        return constants;
     }
 
     /** Returns the value of an attribute, or Maven's default when it is not set. */
@@ -302,6 +338,9 @@ public final class ContractComparator {
                 : new Rule(Level.MAJOR, "configurations that use the alias " + from + " fail");
             case "default" -> new Rule(Level.MAJOR, "builds that rely on the default behave differently");
             case "expression" -> new Rule(Level.MAJOR, "the value now comes from somewhere else");
+            case ClassReader.VALUES -> from == null
+                ? new Rule(Level.MINOR, "new enum constants")
+                : new Rule(Level.MAJOR, "the enum constants are no longer known; configurations may fail");
             case "deprecated" -> deprecatedRule(to);
             default -> unknown();
         };

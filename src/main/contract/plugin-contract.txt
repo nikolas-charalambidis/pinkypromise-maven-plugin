@@ -1,7 +1,7 @@
 # Plugin contract of pinkypromise-maven-plugin, generated from META-INF/maven/plugin.xml. Do not edit.
 # Regenerate with: mvn process-classes pinkypromise:dump
 plugin pinkypromise-maven-plugin goalPrefix=pinkypromise requiredJavaVersion=17 requiredMavenVersion=3.6.3
-goal check phase=verify requiresProject=true aggregator=false threadSafe=true
+goal check phase=verify requiresProject=true aggregator=false threadSafe=true requiresDependencyResolution=runtime
 param check.allowedLevel type=java.lang.String required=false property=pinkypromise.allowedLevel
 param check.baseline type=java.io.File required=false property=pinkypromise.baseline
 param check.baselineVersion type=java.lang.String required=false property=pinkypromise.baselineVersion
@@ -21,7 +21,7 @@ goal dump phase=process-classes requiresProject=true aggregator=false threadSafe
 param dump.contractFile type=java.io.File required=true property=pinkypromise.contractFile default=${project.basedir}/src/main/contract/plugin-contract.txt
 param dump.descriptor type=java.io.File required=true default=${project.build.outputDirectory}/META-INF/maven/plugin.xml
 param dump.skip type=boolean required=false property=pinkypromise.skip default=false
-goal embed phase=process-classes requiresProject=true aggregator=false threadSafe=true
+goal embed phase=process-classes requiresProject=true aggregator=false threadSafe=true requiresDependencyResolution=runtime
 param embed.descriptor type=java.io.File required=true default=${project.build.outputDirectory}/META-INF/maven/plugin.xml
 param embed.skip type=boolean required=false property=pinkypromise.skip default=false
 goal verify-dump phase=verify requiresProject=true aggregator=false threadSafe=true

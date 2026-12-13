@@ -41,7 +41,8 @@ import org.junit.jupiter.api.TestMethodOrder;
  * plugin first, which the {@code resolved_*} tests resolve with {@code baselineVersion=1.0.0}, the way a release in a
  * remote repository is resolved. Running a {@code resolved_*} test alone fails. Likewise,
  * {@link #embedded_release_is_installed} installs version 1.0.0 of the {@code embedded_next_release} plugin with its
- * contract embedded, for {@link #embedded_baseline_is_compared}.
+ * contract embedded, for {@link #embedded_baseline_is_compared}, and {@link #enum_release_is_installed} version 1.0.0
+ * of the {@code enum_next_release} plugin, for {@link #enum_constants_are_compared}.
  * <p>
  * Most tests build the shared {@code greeter} fixture with different {@code -D} properties and profiles: version
  * 1.1.0 of a plugin, with local baseline contracts of 1.0.0 in {@code baselines/}.
@@ -63,6 +64,16 @@ class PinkypromiseIT {
      * Release 1.1.0 of the plugin {@code embedded_release_is_installed} installs as 1.0.0, with its contract embedded.
      */
     private static final String EMBEDDED_NEXT_RELEASE = "dev/nichar/pinkypromise/PinkypromiseIT/embedded_next_release";
+
+    /**
+     * Release 1.1.0 of the plugin {@code enum_release_is_installed} installs as 1.0.0, with other constants of its enum
+     * parameter.
+     */
+    private static final String ENUM_NEXT_RELEASE = "dev/nichar/pinkypromise/PinkypromiseIT/enum_next_release";
+
+    /** The parameter line of {@code scan.scoringStrategy} without its constants. */
+    private static final String SCORING_STRATEGY = "param scan.scoringStrategy type=dev.nichar.it.ScoringStrategy "
+        + "required=false property=scoring.strategy default=AVERAGE";
 
     /** The verdict when the change needs a major release but the target allows only minor changes. */
     private static final String MAJOR_VERDICT = "Needs a major release, but the target version allows only minor "
@@ -481,6 +492,72 @@ class PinkypromiseIT {
         assertThat(result).out().error()
             .anyMatch(line -> line.startsWith("[minor] param greet.greeting: added"))
             .contains("Needs a minor release, but the target version allows only patch changes.");
+    }
+
+    /**
+     * Installs release 1.0.0 of a plugin with an enum parameter and its contract embedded, with the enum constants, for
+     * {@link #enum_constants_are_compared}.
+     */
+    @MavenTest
+    @Order(12)
+    @MavenGoal("install")
+    void enum_release_is_installed(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().warn().isEmpty();
+        final var jar = result.getMavenProjectResult().getTargetCacheDirectory()
+            .resolve("dev/nichar/it/enum-maven-plugin/1.0.0/enum-maven-plugin-1.0.0.jar");
+        Assertions.assertThat(embeddedContract(jar))
+            .contains("# keys param: alias type required property expression default deprecated values",
+                SCORING_STRATEGY + " values=AVERAGE,GATEKEEPER,GEOMETRIC");
+    }
+
+    /**
+     * Release 1.1.0 compared with the contract embedded in 1.0.0: a removed enum constant is major, an added one minor.
+     * The committed contract file has no constants, as in facepalm's format; the embedded contract has them.
+     */
+    @MavenTest
+    @Order(13)
+    @MavenProjectSources(sources = ENUM_NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "1.0.0")
+    void enum_constants_are_compared(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isFailure();
+
+        assertThat(result).out().error()
+            .contains("[major] param scan.scoringStrategy: values=GATEKEEPER removed (configurations that use the "
+                + "constant fail)", MAJOR_VERDICT);
+        assertThat(result).out().info()
+            .contains("Plugin contract compared with 1.0.0: 3 change(s).",
+                "[minor] param scan.scoringStrategy: values=ROOT_MEAN_SQUARE added (new constant)",
+                "[minor] param scan.scoringStrategy: values=WEIGHTED_QUADRATIC added (new constant)")
+            .noneMatch(line -> line.startsWith("Not comparable"));
+        Assertions.assertThat(Files.readString(project(result).resolve("target/pinkypromise-report.json")))
+            .contains("\"key\": \"values\", \"old\": \"GATEKEEPER\", \"new\": null, \"level\": \"major\"");
+        Assertions.assertThat(Files.readAllLines(project(result).resolve("src/main/contract/plugin-contract.txt")))
+            .contains(SCORING_STRATEGY);
+        Assertions.assertThat(embeddedContract(project(result).resolve("target/enum-maven-plugin-1.1.0.jar")))
+            .contains(SCORING_STRATEGY + " values=AVERAGE,GEOMETRIC,ROOT_MEAN_SQUARE,WEIGHTED_QUADRATIC");
+    }
+
+    /**
+     * A baseline without the enum constants, as a release without an embedded contract: no constants are compared,
+     * they are listed once as not comparable.
+     */
+    @MavenTest
+    @MavenProjectSources(sources = ENUM_NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baseline", content = "baselines/descriptor-1.0.0.txt")
+    @SystemProperty(value = "pinkypromise.allowedLevel", content = "minor")
+    void enum_constants_need_an_embedded_baseline(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .contains("Plugin contract compared with descriptor-1.0.0.txt: 0 change(s).",
+                "Not comparable with descriptor-1.0.0.txt, as only one of the contracts can have them: param key "
+                    + "values.",
+                "Needs: none (allowed: minor).")
+            .noneMatch(line -> line.contains("values="));
     }
 
     /**

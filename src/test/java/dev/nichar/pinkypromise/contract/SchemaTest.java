@@ -29,6 +29,15 @@ class SchemaTest {
     }
 
     @Test
+    void withAddsAKeyAfterTheOthersOrANewKind() {
+        Schema schema = new Schema(Map.of(Kind.PARAM, Set.of("type")));
+
+        assertThat(schema.with(Kind.PARAM, "values").keys().get(Kind.PARAM)).containsExactly("type", "values");
+        assertThat(schema.with(Kind.GOAL, "phase").format()).isEqualTo("# keys goal: phase\n# keys param: type\n");
+        assertThat(schema.keys().get(Kind.PARAM)).containsExactly("type");
+    }
+
+    @Test
     void contractWithoutDeclarationHasNoSchema() {
         assertThat(Schema.parse("# Plugin contract\nplugin p\n")).isNull();
     }

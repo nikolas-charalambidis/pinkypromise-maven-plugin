@@ -27,12 +27,26 @@ The file is also a valid baseline: `-Dpinkypromise.baseline=old-contract.txt`. S
 # Plugin contract of facepalm-maven-plugin, embedded by pinkypromise:embed. Do not edit.
 # keys plugin: goalPrefix requiredJavaVersion requiredMavenVersion
 # keys goal: phase requiresProject aggregator threadSafe deprecated
-# keys param: alias type required property expression default deprecated
+# keys param: alias type required property expression default deprecated values
 plugin facepalm-maven-plugin goalPrefix=facepalm requiredJavaVersion=17 requiredMavenVersion=3.6.3
+...
+param scan.scoringStrategy type=dev.nichar.facepalm.engine.ScoringStrategy required=false property=scoring.strategy default=WEIGHTED_QUADRATIC values=AVERAGE,GATEKEEPER,GEOMETRIC,ROOT_MEAN_SQUARE,WEIGHTED_QUADRATIC
 ...
 ```
 
-Apart from comments it equals the committed contract file. The `# keys <kind>:` comment lines declare which kinds of lines and which keys the contract can carry. A contract without them (a `plugin.xml`, or a file written by `dump`) carries the keys listed above. Today both carry the same keys; contract parts that only pinkypromise can know, such as the properties of nested parameter types, will be new keys or new kinds of lines.
+Apart from comments and the keys that need the plugin's classes ([enum constants](#enum-constants)), it equals the committed contract file. The `# keys <kind>:` comment lines declare which kinds of lines and which keys the contract can carry. A contract without them (a `plugin.xml`, or a file written by `dump`) carries the keys listed above. Contract parts that only pinkypromise can know are new keys (such as `values`) or new kinds of lines.
+
+### Enum constants
+
+`plugin.xml` names the type of an enum parameter, not its constants. `embed` (and `check`, for the current build) loads the type from the project's classes and runtime dependencies (`requiresDependencyResolution = runtime`) and writes its constants, sorted and comma-separated, as the key `values` at the end of the parameter line. An enum without constants has `values=""`.
+
+- The class loader sees only the project's runtime class path and the JDK, not pinkypromise's or Maven's classes, and it is closed after use.
+- The enum is loaded without being initialized: its constants are read from its fields, so no code of the plugin runs.
+- JDK types (e.g. `java.util.concurrent.TimeUnit`), primitives, arrays and non-enum types get no `values`, so the contract does not depend on the JDK that builds it.
+- A nested enum may be written with dots (`a.b.Outer.Inner`) or as its binary name (`a.b.Outer$Inner`).
+- A type that cannot be loaded (e.g. one of its public fields needs a `provided` dependency) is warned about once and gets no `values`; the build does not fail.
+
+`dump` does not write `values`, so the committed file keeps facepalm's format (see [Format compatibility](#format-compatibility)), and `verify-dump` does not need the project's classes.
 
 A key or kind of line that only one of the two contracts can carry is not compared, since its absence from the other one says nothing: a baseline released before the plugin used `embed`, or embedded by an older pinkypromise, cannot have it. `check` reports such keys once, not as added or removed:
 
@@ -44,7 +58,7 @@ The Markdown report repeats the line, and the JSON report lists them in `notComp
 
 ## Format compatibility
 
-The format is the one of facepalm-maven-plugin's former `semver-check.py`, so facepalm's committed `plugin-contract.txt` passes `verify-dump` unchanged. The only additions are `deprecated=true` for deprecated goals and parameters, and the goal keys from `requiresDependencyResolution` on, which appear only for values other than Maven's defaults.
+The format is the one of facepalm-maven-plugin's former `semver-check.py`, so facepalm's committed `plugin-contract.txt` passes `verify-dump` unchanged. The only additions are `deprecated=true` for deprecated goals and parameters, and the goal keys from `requiresDependencyResolution` on, which appear only for values other than Maven's defaults. Keys that need the plugin's classes, such as `values`, are only in the [embedded contract](#embedded-contract): facepalm's committed file has `scan.scoringStrategy` without its constants, and would otherwise be stale.
 
 ## Pull request labels
 

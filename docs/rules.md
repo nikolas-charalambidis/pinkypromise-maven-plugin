@@ -14,6 +14,8 @@ The level each difference between the baseline and the current contract needs, f
 | Any other type change | major |
 | Default value or expression added, removed or changed (literal or `${...}`) | major |
 | Alias added / removed or changed | minor / major |
+| Enum constant (`values`, [embedded contract](contract-file.md#enum-constants) only) added / removed | minor / major, one change per constant |
+| Enum constants where there were none / none any more (the type became or stopped being an enum, or could not be loaded) | minor / major |
 | Deprecated / undeprecated | minor / patch |
 | Default phase changed, aggregator changed, goal prefix changed | major |
 | `requiresProject` false → true / true → false | major / minor |
@@ -27,7 +29,7 @@ The level each difference between the baseline and the current contract needs, f
 | `requiredJavaVersion` / `requiredMavenVersion` raised or newly set / lowered or dropped | major / minor |
 | Any other attribute | major |
 
-A key or kind of line that only one of the two contracts can carry, e.g. one a baseline [embedded](contract-file.md#embedded-contract) by an older pinkypromise or read from `plugin.xml` cannot have, is not compared: it is reported once as not comparable with the baseline, not as added or removed.
+A key or kind of line that only one of the two contracts can carry, e.g. one a baseline [embedded](contract-file.md#embedded-contract) by an older pinkypromise or read from `plugin.xml` cannot have, is not compared: it is reported once as not comparable with the baseline, not as added or removed. So enum constants are compared only with a baseline whose embedded contract has them.
 
 The needed level of a release is the highest level of its changes that are not ignored, plus its declared [behavior changes](configuration.md#behavior-changes).
 

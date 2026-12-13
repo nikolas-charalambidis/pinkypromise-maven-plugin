@@ -8,6 +8,7 @@ package dev.nichar.pinkypromise.compare;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nichar.pinkypromise.Ignore;
+import dev.nichar.pinkypromise.contract.ClassReader;
 import dev.nichar.pinkypromise.contract.Contract;
 import dev.nichar.pinkypromise.contract.ContractFormat;
 import dev.nichar.pinkypromise.contract.Schema;
@@ -146,7 +147,14 @@ class ContractComparatorTest {
         "plugin demo requiredMavenVersion=3.6.3|plugin demo requiredMavenVersion=3.9.0|MAJOR",
         "plugin demo requiredMavenVersion=3.9.0|plugin demo requiredMavenVersion=3.6.3|MINOR",
         "plugin demo goalPrefix=demo|plugin demo goalPrefix=dm|MAJOR",
-        "plugin demo|plugin renamed|MAJOR" })
+        "plugin demo|plugin renamed|MAJOR",
+        // Enum constants.
+        "param run.mode type=a.Mode values=A,B|param run.mode type=a.Mode values=A|MAJOR",
+        "param run.mode type=a.Mode values=A|param run.mode type=a.Mode values=A,B|MINOR",
+        "param run.mode type=a.Mode values=A,B|param run.mode type=a.Mode values=B,C|MAJOR",
+        "param run.mode type=a.Mode values=\"\"|param run.mode type=a.Mode values=A|MINOR",
+        "param run.mode type=a.Mode|param run.mode type=a.Mode values=A|MINOR",
+        "param run.mode type=a.Mode values=A|param run.mode type=a.Mode|MAJOR" })
     void attributeRules(String before, String after, Level expected) {
         assertThat(level(before, after)).isEqualTo(expected);
     }
@@ -239,6 +247,47 @@ class ContractComparatorTest {
         List<Change> changes = compare(BASE, after, new Ignore("run.skip", "type", "Not this one."));
 
         assertThat(ContractComparator.level(changes)).isEqualTo(Level.MAJOR);
+    }
+
+    @Test
+    void enumConstantRemovedIsMajorAndAddedMinor() {
+        List<Change> changes = compare(
+            "param scan.scoringStrategy type=a.ScoringStrategy values=AVERAGE,GATEKEEPER,GEOMETRIC\n",
+            "param scan.scoringStrategy type=a.ScoringStrategy values=AVERAGE,GEOMETRIC,ROOT_MEAN_SQUARE\n");
+
+        assertThat(changes).extracting(Change::describe).containsExactly(
+            "param scan.scoringStrategy: values=GATEKEEPER removed",
+            "param scan.scoringStrategy: values=ROOT_MEAN_SQUARE added");
+        assertThat(changes).extracting(Change::level).containsExactly(Level.MAJOR, Level.MINOR);
+        assertThat(changes).extracting(Change::reason).containsExactly("configurations that use the constant fail",
+            "new constant");
+    }
+
+    @Test
+    void enumConstantsInAnotherOrderAreNoChange() {
+        assertThat(compare("param run.mode values=A,B\n", "param run.mode values=B,A\n")).isEmpty();
+    }
+
+    @Test
+    void ignoredEnumConstantChangesDoNotCount() {
+        List<Change> changes = compare("param run.mode values=A,B\n", "param run.mode values=A\n",
+            new Ignore("run.mode", "values", "B never worked (#3)."));
+
+        assertThat(changes).singleElement().satisfies(change -> assertThat(change.ignored()).isTrue());
+    }
+
+    /**
+     * A baseline without the {@code values} key, e.g. read from {@code plugin.xml} or embedded before enum constants
+     * were, compares no constants: they are not comparable.
+     */
+    @Test
+    void baselineWithoutValuesComparesNoConstants() {
+        Contract baseline = ContractFormat.parse(BASE + "param run.mode type=a.Mode required=false\n");
+        Contract current = ContractFormat.parse(ClassReader.SCHEMA.format() + BASE
+            + "param run.mode type=a.Mode required=false values=A,B\n");
+
+        assertThat(ContractComparator.compare(baseline, current, List.of())).isEmpty();
+        assertThat(ContractComparator.notComparable(baseline, current)).containsExactly("param key values");
     }
 
     /** The schema of a baseline embedded by an older pinkypromise, without {@code param} {@code default}. */
