@@ -55,6 +55,10 @@ final class MojoHarness {
                                    param run.name type=java.lang.String required=false property=demo.name default=World
                                    """;
 
+    /** {@link #DESCRIPTOR} with {@code run.greeting} of the enum type {@code contract.ScoringStrategy}. */
+    static final String ENUM_DESCRIPTOR = DESCRIPTOR.replace("<name>greeting</name><type>java.lang.String</type>",
+        "<name>greeting</name><type>dev.nichar.pinkypromise.contract.ScoringStrategy</type>");
+
     /** The log lines, each prefixed with its level, e.g. {@code [warn] ...}. */
     final List<String> log = new ArrayList<>();
 
@@ -85,6 +89,20 @@ final class MojoHarness {
         String prefix = "[" + level + "] ";
         return log.stream().filter(line -> line.startsWith(prefix)).map(line -> line.substring(prefix.length()))
             .toList();
+    }
+
+    /**
+     * Returns the test classes directory, the class path of a plugin with enum parameters.
+     *
+     * @return the runtime class path elements
+     */
+    static List<String> testClasspath() {
+        try {
+            return List.of(Path.of(MojoHarness.class.getProtectionDomain().getCodeSource().getLocation().toURI())
+                .toString());
+        } catch (java.net.URISyntaxException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private Log log() {

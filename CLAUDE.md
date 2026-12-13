@@ -23,7 +23,9 @@ src/main/java/dev/nichar/pinkypromise/
   Ignore.java                # <ignore>: accepted change with a mandatory justification
   BehaviorChange.java        # <behaviorChange>: declared change the descriptor cannot show
   contract/                  # The model (Contract, Entry, Kind, Schema), the parser of plugin.xml and of the
-                             # embedded contract (DescriptorReader) and the committed file format (ContractFormat)
+                             # embedded contract (DescriptorReader), the committed file format (ContractFormat), and
+                             # the parts that need the plugin's classes (ClassReader: enum constants, read through
+                             # ProjectClasses, a class loader over the project's runtime class path)
   compare/                   # The rules: ContractComparator, TypeCompatibility, Versions, Level, Change
   report/                    # Report (console, Markdown, JSON) and Json
   policy/                    # GitHubPolicy (baseline and allowed level of a GitHub pull request), EventJson
@@ -75,7 +77,7 @@ The `verify` phase enforces **all** of these. A change is not done until `mvn cl
 - **The rules are the product.** They live in `compare/ContractComparator` (its class Javadoc lists them) and `compare/TypeCompatibility`, and in the [Rules](docs/rules.md) table. Change both together, with a unit test in `ContractComparatorTest` per rule. When in doubt, a change is major.
 - **Regenerate `src/main/contract/plugin-contract.txt` after every Mojo change** (new, removed or renamed goal or parameter, property, default, type, phase). `verify-dump` in CI fails on a stale file. A removed or changed line labels the PR `breaking` (`contract-label.yaml`).
 - **Parameters** are documented in the [Parameters](docs/configuration.md#parameters) table; keep it in sync with the Mojos and the contract file.
-- **Format parity with facepalm's `semver-check.py`.** `ContractFormat` writes the same lines, so facepalm's committed `plugin-contract.txt` passes `verify-dump` unchanged (the additions, `deprecated=true` and goal attributes such as `requiresDependencyResolution`, appear only for non-default values). `DescriptorReaderTest` checks this against `src/test/resources/facepalm/`; do not change the format without keeping that test green.
+- **Format parity with facepalm's `semver-check.py`.** `ContractFormat` writes the same lines, so facepalm's committed `plugin-contract.txt` passes `verify-dump` unchanged (the additions, `deprecated=true` and goal attributes such as `requiresDependencyResolution`, appear only for non-default values). Keys that need the plugin's classes (`values`, the enum constants) go only into the embedded contract (`embed`), never into `dump`'s file. `DescriptorReaderTest` checks this against `src/test/resources/facepalm/`; do not change the format without keeping that test green.
 - **Use `Locale.ROOT` in every `String.format`, `toLowerCase` and `toUpperCase` call.**
 - **JSR-330 only.** Use `javax.inject.@Inject` / `@Named`. Switching to `jakarta.inject` silently breaks Sisu wiring.
 - **Maven 3.6.3 compatibility.** Only use Maven and resolver APIs that exist in 3.6.3 (e.g. `org.eclipse.aether.RepositorySystem`, `MavenSession#getRepositorySession`). The `compat` matrix in `build.yaml` runs the integration tests on 3.6.3, 3.9 and 4; check it is green.

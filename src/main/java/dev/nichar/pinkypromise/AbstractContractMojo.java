@@ -5,12 +5,16 @@
 
 package dev.nichar.pinkypromise;
 
+import dev.nichar.pinkypromise.contract.ClassReader;
 import dev.nichar.pinkypromise.contract.Contract;
 import dev.nichar.pinkypromise.contract.DescriptorReader;
+import dev.nichar.pinkypromise.contract.ProjectClasses;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -76,4 +80,20 @@ abstract class AbstractContractMojo extends AbstractMojo {
         }
     }
 
+    /**
+     * Reads the current contract with the parts that need the plugin's classes, such as the constants of enum
+     * parameters ({@link ClassReader}). The goal needs {@code requiresDependencyResolution = runtime}.
+     *
+     * @param classpath the project's runtime class path elements: its classes and runtime dependencies
+     * @return the contract, with the schema {@link ClassReader#SCHEMA}
+     * @throws MojoExecutionException when the descriptor is missing or unreadable
+     */
+    protected Contract currentContract(List<String> classpath) throws MojoExecutionException {
+        Contract contract = currentContract();
+        try (ProjectClasses classes = new ProjectClasses(classpath.stream().map(Path::of).toList())) {
+            return ClassReader.read(contract, classes, getLog()::warn);
+        } catch (IOException e) {
+            throw new MojoExecutionException("Cannot load the classes of " + classpath + ": " + e.getMessage(), e);
+        }
+    }
 }

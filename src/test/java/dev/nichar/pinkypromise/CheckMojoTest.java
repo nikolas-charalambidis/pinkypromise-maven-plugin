@@ -9,6 +9,7 @@ import static dev.nichar.pinkypromise.MojoHarness.set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.nichar.pinkypromise.contract.ClassReader;
 import dev.nichar.pinkypromise.contract.Schema;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -290,6 +291,38 @@ class CheckMojoTest {
             "Plugin contract compared with 1.0.0: 1 change(s).", "[minor] param run.greeting: added (new param)")
             .noneMatch(line -> line.startsWith("Not comparable"));
         assertThat(report("json")).contains("\"notComparable\": [],");
+    }
+
+    /** A baseline release whose {@code run.greeting} is an enum with other constants than the built one. */
+    private static final String ENUM_BASELINE = COMPATIBLE + "param run.greeting type=dev.nichar.pinkypromise.contract."
+        + "ScoringStrategy required=false property=demo.greeting default=Hello values=AVERAGE,GEOMETRIC\n";
+
+    @Test
+    void comparesTheConstantsOfEnumParameters() throws IOException {
+        Files.writeString(dir.resolve("plugin.xml"), MojoHarness.ENUM_DESCRIPTOR);
+        set(mojo, "classpathElements", MojoHarness.testClasspath());
+        localBaseline(ClassReader.SCHEMA.format() + ENUM_BASELINE, "minor");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoFailureException.class);
+
+        assertThat(harness.lines("error")).contains(
+            "[major] param run.greeting: values=GEOMETRIC removed (configurations that use the constant fail)",
+            MAJOR_VERDICT);
+        assertThat(harness.lines("info")).contains("[minor] param run.greeting: values=GATEKEEPER added (new constant)",
+            "[minor] param run.greeting: values=WEIGHTED_QUADRATIC added (new constant)")
+            .noneMatch(line -> line.startsWith("Not comparable"));
+    }
+
+    @Test
+    void baselineWithoutConstantsComparesNone() throws Exception {
+        Files.writeString(dir.resolve("plugin.xml"), MojoHarness.ENUM_DESCRIPTOR);
+        set(mojo, "classpathElements", MojoHarness.testClasspath());
+        localBaseline(ENUM_BASELINE.replace(" values=AVERAGE,GEOMETRIC", ""), "minor");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains("Plugin contract compared with baseline.txt: 0 change(s).",
+            "Not comparable with baseline.txt, as only one of the contracts can have them: param key values.");
     }
 
     /**

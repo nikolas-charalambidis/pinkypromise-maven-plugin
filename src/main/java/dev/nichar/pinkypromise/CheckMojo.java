@@ -35,6 +35,7 @@ import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
+import org.apache.maven.plugins.annotations.ResolutionScope;
 import org.eclipse.aether.RepositorySystem;
 import org.eclipse.aether.artifact.DefaultArtifact;
 import org.eclipse.aether.repository.RemoteRepository;
@@ -55,7 +56,7 @@ import org.eclipse.aether.version.Version;
  * that has no release yet, the goal does nothing.
  * </p>
  */
-@Mojo(name = "check", defaultPhase = LifecyclePhase.VERIFY, threadSafe = true)
+@Mojo(name = "check", defaultPhase = LifecyclePhase.VERIFY, threadSafe = true, requiresDependencyResolution = ResolutionScope.RUNTIME)
 public class CheckMojo extends AbstractContractFileMojo {
 
     /** Environment variable of the GitHub Actions job summary file. */
@@ -76,6 +77,13 @@ public class CheckMojo extends AbstractContractFileMojo {
     /** The build session, for the repository session. */
     @Parameter(defaultValue = "${session}", readonly = true, required = true)
     private MavenSession session;
+
+    /**
+     * The project's classes and runtime dependencies, to read the constants of enum parameters, which a baseline's
+     * embedded contract carries.
+     */
+    @Parameter(defaultValue = "${project.runtimeClasspathElements}", readonly = true, required = true)
+    private List<String> classpathElements = List.of();
 
     /**
      * The released version to compare with, resolved as {@code groupId:artifactId:jar:version} from the repositories.
@@ -199,7 +207,7 @@ public class CheckMojo extends AbstractContractFileMojo {
         }
         Level allowed = allowed(version);
         Contract old = baselineContract(version);
-        Contract current = currentContract();
+        Contract current = currentContract(classpathElements);
         List<Change> changes = new ArrayList<>(ContractComparator.compare(old, current, ignores));
         warnUnusedIgnores(changes);
         changes.addAll(declaredChanges(old, current, version));

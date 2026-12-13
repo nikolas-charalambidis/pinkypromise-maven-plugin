@@ -1,0 +1,4 @@
+# Contract of 1.0.0 as plugin.xml has it, e.g. a release without an embedded contract: no enum constants.
+plugin enum-maven-plugin goalPrefix=enum requiredJavaVersion=17 requiredMavenVersion=3.6.3
+goal scan phase=verify requiresProject=true aggregator=false threadSafe=true
+param scan.scoringStrategy type=dev.nichar.it.ScoringStrategy required=false property=scoring.strategy default=AVERAGE

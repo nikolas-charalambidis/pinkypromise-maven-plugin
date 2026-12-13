@@ -13,27 +13,34 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
+import org.apache.maven.plugins.annotations.ResolutionScope;
 
 /**
  * Writes the full contract of the plugin to {@code META-INF/pinkypromise/plugin-contract.txt} in the build output, so
  * it is packaged into the plugin JAR. {@code pinkypromise:check} reads it from a baseline JAR instead of the plugin
  * descriptor, and so also compares the contract parts that only pinkypromise knows. The lines are the ones
- * {@code pinkypromise:dump} writes; comment lines declare which keys the contract can carry.
+ * {@code pinkypromise:dump} writes, plus the keys that need the plugin's classes, such as the constants of enum
+ * parameters; comment lines declare which keys the contract can carry.
  */
-@Mojo(name = "embed", defaultPhase = LifecyclePhase.PROCESS_CLASSES, threadSafe = true)
+@Mojo(name = "embed", defaultPhase = LifecyclePhase.PROCESS_CLASSES, threadSafe = true, requiresDependencyResolution = ResolutionScope.RUNTIME)
 public class EmbedMojo extends AbstractContractMojo {
 
     /** The build output directory, which is packaged into the JAR. */
     @Parameter(defaultValue = "${project.build.outputDirectory}", readonly = true, required = true)
     private File outputDirectory;
 
+    /** The project's classes and runtime dependencies, to read the constants of enum parameters. */
+    @Parameter(defaultValue = "${project.runtimeClasspathElements}", readonly = true, required = true)
+    private List<String> classpathElements = List.of();
+
     @Override
     protected void run() throws MojoExecutionException {
-        Contract contract = currentContract();
+        Contract contract = currentContract(classpathElements);
         String artifactId = project != null ? project.getArtifactId() : "the plugin";
         String content = "# Plugin contract of " + artifactId + ", embedded by pinkypromise:embed. Do not edit.\n"
             + contract.schema().format() + ContractFormat.format(contract);

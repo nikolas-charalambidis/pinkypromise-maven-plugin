@@ -9,9 +9,9 @@ import static dev.nichar.pinkypromise.MojoHarness.set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.nichar.pinkypromise.contract.ClassReader;
 import dev.nichar.pinkypromise.contract.Contract;
 import dev.nichar.pinkypromise.contract.ContractFormat;
-import dev.nichar.pinkypromise.contract.Schema;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,11 +43,36 @@ class EmbedMojoTest {
         mojo.execute();
 
         assertThat(embedded).hasContent("# Plugin contract of demo-maven-plugin, embedded by pinkypromise:embed. Do "
-            + "not edit.\n" + Schema.DESCRIPTOR.format() + MojoHarness.CONTRACT);
+            + "not edit.\n" + ClassReader.SCHEMA.format() + MojoHarness.CONTRACT);
         assertThat(harness.lines("info")).containsExactly("Contract embedded: " + embedded);
         Contract contract = ContractFormat.parse(Files.readString(embedded));
-        assertThat(contract.schema()).isEqualTo(Schema.DESCRIPTOR);
+        assertThat(contract.schema()).isEqualTo(ClassReader.SCHEMA);
         assertThat(ContractFormat.format(contract)).isEqualTo(MojoHarness.CONTRACT);
+    }
+
+    @Test
+    void embedsTheConstantsOfEnumParameters() throws Exception {
+        Files.writeString(dir.resolve("plugin.xml"), MojoHarness.ENUM_DESCRIPTOR);
+        set(mojo, "classpathElements", MojoHarness.testClasspath());
+
+        mojo.execute();
+
+        assertThat(Files.readString(embedded)).contains("# keys param: alias type required property expression "
+            + "default deprecated values\n", "param run.greeting type=dev.nichar.pinkypromise.contract.ScoringStrategy "
+                + "required=false property=demo.greeting default=Hello values=AVERAGE,GATEKEEPER,WEIGHTED_QUADRATIC\n");
+        assertThat(harness.lines("warn")).isEmpty();
+    }
+
+    @Test
+    void enumTypeThatCannotBeLoadedWarns() throws Exception {
+        Files.writeString(dir.resolve("plugin.xml"), MojoHarness.ENUM_DESCRIPTOR);
+
+        mojo.execute();
+
+        assertThat(Files.readString(embedded)).contains("param run.greeting type=dev.nichar.pinkypromise.contract."
+            + "ScoringStrategy required=false property=demo.greeting default=Hello\n");
+        assertThat(harness.lines("warn")).singleElement().asString()
+            .startsWith("Cannot load dev.nichar.pinkypromise.contract.ScoringStrategy, the type of run.greeting");
     }
 
     @Test

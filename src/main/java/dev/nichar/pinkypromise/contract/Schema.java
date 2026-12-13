@@ -35,7 +35,9 @@ import java.util.Set;
  */
 public record Schema(Map<Kind, Set<String>> keys) {
 
-    /** The keys of a plugin descriptor ({@code META-INF/maven/plugin.xml}); so far, every key pinkypromise writes. */
+    /**
+     * The keys of a plugin descriptor ({@code META-INF/maven/plugin.xml}), the keys {@code pinkypromise:dump} writes.
+     */
     public static final Schema DESCRIPTOR = new Schema(Map.of(
         Kind.PLUGIN, ordered("goalPrefix", "requiredJavaVersion", "requiredMavenVersion"),
         Kind.GOAL, ordered("phase", "requiresProject", "aggregator", "threadSafe", "deprecated"),
@@ -97,6 +99,22 @@ public record Schema(Map<Kind, Set<String>> keys) {
      */
     public boolean comparable(Schema other, Kind kind, String key) {
         return comparable(other, kind) && has(kind, key) == other.has(kind, key);
+    }
+
+    /**
+     * Returns this schema with one more key.
+     *
+     * @param kind the kind of the line
+     * @param key the attribute key, written after the keys the kind has
+     * @return the extended schema
+     */
+    public Schema with(Kind kind, String key) {
+        Map<Kind, Set<String>> copy = new EnumMap<>(Kind.class);
+        copy.putAll(keys);
+        Set<String> set = new LinkedHashSet<>(copy.getOrDefault(kind, Set.of()));
+        set.add(key);
+        copy.put(kind, set);
+        return new Schema(copy);
     }
 
     /**

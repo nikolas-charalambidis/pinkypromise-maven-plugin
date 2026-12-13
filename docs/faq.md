@@ -14,6 +14,7 @@ As far as we found, no other tool compares a Maven plugin descriptor with a prev
 
 - **Behavior behind an unchanged declaration**, unless declared or caught by tests; see [Behavior changes](configuration.md#behavior-changes). This includes defaults computed in Java code: `plugin.xml` only has the annotation's `defaultValue`.
 - **Output formats** (JSON fields, report files); declare their changes as behavior changes.
+- **Enum constants of a baseline without an embedded contract**: `plugin.xml` has only the type, so constants are compared from the first release built with `embed`; see [Enum constants](contract-file.md#enum-constants). Enums nested in parameter types are not read yet.
 - **Old descriptors**: only annotation-based descriptors are tested; namespaced (Maven 4) descriptors are read by local element names.
 
 ## Does it find the baseline by itself?
