@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import org.apache.maven.plugin.AbstractMojo;
+import org.apache.maven.plugin.Mojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -82,7 +83,8 @@ abstract class AbstractContractMojo extends AbstractMojo {
 
     /**
      * Reads the current contract with the parts that need the plugin's classes, such as the constants of enum
-     * parameters ({@link ClassReader}). The goal needs {@code requiresDependencyResolution = runtime}.
+     * parameters and the properties of parameter types ({@link ClassReader}). The goal needs
+     * {@code requiresDependencyResolution = runtime}.
      *
      * @param classpath the project's runtime class path elements: its classes and runtime dependencies
      * @return the contract, with the schema {@link ClassReader#SCHEMA}
@@ -90,8 +92,11 @@ abstract class AbstractContractMojo extends AbstractMojo {
      */
     protected Contract currentContract(List<String> classpath) throws MojoExecutionException {
         Contract contract = currentContract();
-        try (ProjectClasses classes = new ProjectClasses(classpath.stream().map(Path::of).toList())) {
-            return ClassReader.read(contract, classes, getLog()::warn);
+        // Maven's API is provided, so not on the runtime class path; Mojo classes need it to load.
+        try (InputStream in = Files.newInputStream(descriptor.toPath());
+                ProjectClasses classes = new ProjectClasses(classpath.stream().map(Path::of).toList(),
+                    Mojo.class.getClassLoader())) {
+            return ClassReader.read(contract, DescriptorReader.implementations(in), classes, getLog()::warn);
         } catch (IOException e) {
             throw new MojoExecutionException("Cannot load the classes of " + classpath + ": " + e.getMessage(), e);
         }

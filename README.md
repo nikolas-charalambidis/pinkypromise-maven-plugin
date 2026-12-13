@@ -72,7 +72,7 @@ mvn process-classes pinkypromise:dump
 git add src/main/contract/plugin-contract.txt
 ```
 
-`embed` packages the contract into the plugin JAR, so later releases are compared with the full contract of this one rather than only its `plugin.xml`; see [Embedded contract](docs/contract-file.md#embedded-contract). Contract parts outside `plugin.xml`, such as rule ids in reports or the fields of an output file, can be written by a test as [extra sections](docs/contract-file.md#extra-sections), which `check` compares too.
+`embed` packages the contract into the plugin JAR, so later releases are compared with the full contract of this one rather than only its `plugin.xml`, including the constants of enum parameters and the properties of nested parameter types (`<patterns><overrides>...`); see [Embedded contract](docs/contract-file.md#embedded-contract). Contract parts outside `plugin.xml`, such as rule ids in reports or the fields of an output file, can be written by a test as [extra sections](docs/contract-file.md#extra-sections), which `check` compares too.
 
 In CI, pass the last release and the version being built:
 

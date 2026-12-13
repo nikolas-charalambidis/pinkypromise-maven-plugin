@@ -19,7 +19,7 @@ class KindTest {
 
     @Test
     void builtInKindsHaveTheirKeywords() {
-        assertThat(Kind.builtIns()).extracting(Kind::keyword).containsExactly("plugin", "goal", "param");
+        assertThat(Kind.builtIns()).extracting(Kind::keyword).containsExactly("plugin", "goal", "param", "property");
         assertThat(Kind.ofKeyword("goal")).isEqualTo(Kind.GOAL).hasToString("goal");
         assertThat(Kind.GOAL.section()).isFalse();
         assertThat(Kind.isBuiltIn("param")).isTrue();
@@ -54,7 +54,7 @@ class KindTest {
     @ValueSource(strings = {
         "plugin", "goal", "param" })
     void sectionsCannotBeNamedLikeBuiltInKinds(String name) {
-        assertThatThrownBy(() -> Kind.section(name)).hasMessageContaining("are the kinds of the plugin descriptor");
+        assertThatThrownBy(() -> Kind.section(name)).hasMessageContaining("are the built-in kinds");
     }
 
     @Test

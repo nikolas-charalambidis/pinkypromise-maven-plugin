@@ -16,6 +16,8 @@ The level each difference between the baseline and the current contract needs, f
 | Alias added / removed or changed | minor / major |
 | Enum constant (`values`, [embedded contract](contract-file.md#enum-constants) only) added / removed | minor / major, one change per constant |
 | Enum constants where there were none / none any more (the type became or stopped being an enum, or could not be loaded) | minor / major |
+| Property of a parameter's type (`property` line, [embedded contract](contract-file.md#properties-of-parameter-types) only) added / removed or renamed | minor / major |
+| Property type, enum constants | as for a parameter |
 | Deprecated / undeprecated | minor / patch |
 | Default phase changed, aggregator changed, goal prefix changed | major |
 | `requiresProject` false → true / true → false | major / minor |
@@ -31,7 +33,7 @@ The level each difference between the baseline and the current contract needs, f
 | [Extra section](contract-file.md#extra-sections) line added | minor |
 | Extra section line removed, or an attribute of it added, removed or changed | major |
 
-A key or kind of line that only one of the two contracts can carry, e.g. one a baseline [embedded](contract-file.md#embedded-contract) by an older pinkypromise or read from `plugin.xml` cannot have, is not compared: it is reported once as not comparable with the baseline, not as added or removed. So enum constants are compared only with a baseline whose embedded contract has them, and an extra section only with a baseline JAR that has the same section (`section pattern` in the not-comparable list otherwise).
+A key or kind of line that only one of the two contracts can carry, e.g. one a baseline [embedded](contract-file.md#embedded-contract) by an older pinkypromise or read from `plugin.xml` cannot have, is not compared: it is reported once as not comparable with the baseline, not as added or removed. So enum constants and properties are compared only with a baseline whose embedded contract has them, and an extra section only with a baseline JAR that has the same section (`section pattern` in the not-comparable list otherwise).
 
 A line of an extra section is identified by its section and its name (the word after the section name), so a renamed line is a removed and an added line.
 

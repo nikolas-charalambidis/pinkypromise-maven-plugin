@@ -38,6 +38,8 @@ import java.util.Set;
  * <li>Alias added: minor; removed or changed: major.</li>
  * <li>Enum constants ({@code values}): each constant removed is major, each constant added minor. Constants where
  * there were none (the type became an enum, or was not loadable before): minor; no constants any more: major.</li>
+ * <li>A property of a parameter's type ({@code property} line) added: minor; removed (or renamed): major, as POMs
+ * that set it fail. Its type and enum constants compare like those of a parameter.</li>
  * <li>Deprecated: added is minor, removed is a patch.</li>
  * <li>Default phase or aggregator changed, goal prefix changed: major.</li>
  * <li>Requires a project: now required is major, no longer required minor.</li>
@@ -208,7 +210,8 @@ public final class ContractComparator {
             String to = now.get(key);
             String fromValue = withDefault(old.kind(), key, from);
             String toValue = withDefault(old.kind(), key, to);
-            if (Kind.PARAM.equals(old.kind()) && ClassReader.VALUES.equals(key) && from != null && to != null) {
+            if ((Kind.PARAM.equals(old.kind()) || Kind.PROPERTY.equals(old.kind())) && ClassReader.VALUES.equals(key)
+                && from != null && to != null) {
                 compareConstants(old, from, to, changes);
             } else if (!Objects.equals(fromValue, toValue)) {
                 Rule rule = rule(old.kind(), key, fromValue, toValue);

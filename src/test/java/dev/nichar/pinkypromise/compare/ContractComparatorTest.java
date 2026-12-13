@@ -159,7 +159,18 @@ class ContractComparatorTest {
         "param run.mode type=a.Mode values=A,B|param run.mode type=a.Mode values=B,C|MAJOR",
         "param run.mode type=a.Mode values=\"\"|param run.mode type=a.Mode values=A|MINOR",
         "param run.mode type=a.Mode|param run.mode type=a.Mode values=A|MINOR",
-        "param run.mode type=a.Mode values=A|param run.mode type=a.Mode|MAJOR" })
+        "param run.mode type=a.Mode values=A|param run.mode type=a.Mode|MAJOR",
+        // Properties of parameter types.
+        "property run.patterns.risk type=int|property run.patterns.risk type=java.lang.Integer|PATCH",
+        "property run.patterns.risk type=int|property run.patterns.risk type=java.lang.String|MAJOR",
+        "property run.patterns.overrides type=java.util.List|property run.patterns.overrides type=java.util.Set|PATCH",
+        "property run.patterns.overrides type=java.util.List|property run.patterns.overrides type=a.Patterns|MAJOR",
+        "property run.patterns.strategy type=a.Mode values=A,B|property run.patterns.strategy type=a.Mode values=A"
+            + "|MAJOR",
+        "property run.patterns.strategy type=a.Mode values=A|property run.patterns.strategy type=a.Mode values=A,B"
+            + "|MINOR",
+        "property run.patterns.strategy type=a.Mode|property run.patterns.strategy type=a.Mode values=A|MINOR",
+        "property run.patterns.risk type=int|property run.patterns.risk type=int unknown=x|MAJOR" })
     void attributeRules(String before, String after, Level expected) {
         assertThat(level(before, after)).isEqualTo(expected);
     }
@@ -293,6 +304,82 @@ class ContractComparatorTest {
 
         assertThat(ContractComparator.compare(baseline, current, List.of())).isEmpty();
         assertThat(ContractComparator.notComparable(baseline, current)).containsExactly("param key values");
+    }
+
+    @Test
+    void propertyAddedIsMinor() {
+        List<Change> changes = compare(BASE, BASE + "property run.skip.reason type=java.lang.String\n");
+
+        assertThat(changes).singleElement().satisfies(change -> {
+            assertThat(change.describe()).isEqualTo("property run.skip.reason: added");
+            assertThat(change.level()).isEqualTo(Level.MINOR);
+            assertThat(change.reason()).isEqualTo("new property");
+        });
+    }
+
+    @Test
+    void propertyRemovedIsMajor() {
+        List<Change> changes = compare(BASE + "property run.skip.reason type=java.lang.String\n", BASE);
+
+        assertThat(changes).singleElement().satisfies(change -> {
+            assertThat(change.describe()).isEqualTo("property run.skip.reason: removed");
+            assertThat(change.level()).isEqualTo(Level.MAJOR);
+        });
+    }
+
+    /** A renamed property is a removed one (major) and an added one (minor), as for a parameter. */
+    @Test
+    void propertyRenamedIsMajor() {
+        String before = BASE + "property run.patterns.overrides.multiLine type=boolean\n";
+        String after = BASE + "property run.patterns.overrides.multiline type=boolean\n";
+
+        assertThat(compare(before, after)).extracting(Change::describe).containsExactly(
+            "property run.patterns.overrides.multiLine: removed", "property run.patterns.overrides.multiline: added");
+        assertThat(level(before, after)).isEqualTo(Level.MAJOR);
+    }
+
+    @Test
+    void propertyEnumConstantsCompareOneByOne() {
+        List<Change> changes = compare("property run.patterns.strategy type=a.Mode values=A,B\n",
+            "property run.patterns.strategy type=a.Mode values=B,C\n");
+
+        assertThat(changes).extracting(Change::describe).containsExactly(
+            "property run.patterns.strategy: values=A removed", "property run.patterns.strategy: values=C added");
+    }
+
+    @Test
+    void ignoredPropertyChangesDoNotCount() {
+        List<Change> changes = compare(BASE + "property run.skip.reason type=java.lang.String\n", BASE,
+            new Ignore("run.skip.*", null, "Never documented (#8)."));
+
+        assertThat(changes).singleElement().satisfies(change -> assertThat(change.ignored()).isTrue());
+        assertThat(ContractComparator.level(changes)).isEqualTo(Level.NONE);
+    }
+
+    /**
+     * A baseline without property lines in its schema, e.g. read from {@code plugin.xml}, written by {@code dump} or
+     * embedded before properties were, compares no properties: they are not comparable.
+     */
+    @Test
+    void baselineWithoutPropertyLinesComparesNoProperties() {
+        Contract baseline = ContractFormat.parse(Schema.DESCRIPTOR.with(Kind.PARAM, ClassReader.VALUES).format()
+            + BASE);
+        Contract current = ContractFormat.parse(ClassReader.SCHEMA.format() + BASE
+            + "property run.skip.reason type=java.lang.String\n");
+
+        assertThat(ContractComparator.compare(baseline, current, List.of())).isEmpty();
+        assertThat(ContractComparator.notComparable(baseline, current)).containsExactly("property lines");
+    }
+
+    @Test
+    void embeddedContractsCompareTheirProperties() {
+        Contract baseline = ContractFormat.parse(ClassReader.SCHEMA.format() + BASE
+            + "property run.skip.reason type=java.lang.String\n");
+        Contract current = ContractFormat.parse(ClassReader.SCHEMA.format() + BASE);
+
+        assertThat(ContractComparator.compare(baseline, current, List.of())).extracting(Change::describe)
+            .containsExactly("property run.skip.reason: removed");
+        assertThat(ContractComparator.notComparable(baseline, current)).isEmpty();
     }
 
     /** The schema of a baseline embedded by an older pinkypromise, without {@code param} {@code default}. */

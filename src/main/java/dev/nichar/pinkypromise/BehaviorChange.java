@@ -104,9 +104,20 @@ public class BehaviorChange {
             return null;
         }
         String name = subject.strip();
-        Kind kind = "plugin".equals(name) ? Kind.PLUGIN : name.contains(".") ? Kind.PARAM : Kind.GOAL;
-        return new Change(kind, name, Change.BEHAVIOR, null, description.strip(), parsedLevel(),
+        return new Change(kind(name), name, Change.BEHAVIOR, null, description.strip(), parsedLevel(),
             String.format(Locale.ROOT, "declared behavior change since %s", since.strip()), null);
+    }
+
+    /** Returns the kind of a subject: {@code plugin}, {@code goal}, {@code goal.param} or {@code goal.param.a}. */
+    private static Kind kind(String name) {
+        if ("plugin".equals(name)) {
+            return Kind.PLUGIN;
+        }
+        int dot = name.indexOf('.');
+        if (dot < 0) {
+            return Kind.GOAL;
+        }
+        return name.indexOf('.', dot + 1) < 0 ? Kind.PARAM : Kind.PROPERTY;
     }
 
     private Level parsedLevel() {

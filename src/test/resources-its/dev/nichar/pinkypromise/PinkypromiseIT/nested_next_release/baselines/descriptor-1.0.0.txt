@@ -1,0 +1,6 @@
+# Contract of 1.0.0 as plugin.xml has it, e.g. a release without an embedded contract: no properties.
+plugin nested-maven-plugin goalPrefix=nested requiredJavaVersion=17 requiredMavenVersion=3.6.3
+goal scan phase=verify requiresProject=true aggregator=false threadSafe=true
+param scan.patterns type=dev.nichar.it.PatternConfig required=false
+param scan.scoring type=dev.nichar.it.ScoringConfig required=false
+param scan.skipDirs type=java.util.List required=false

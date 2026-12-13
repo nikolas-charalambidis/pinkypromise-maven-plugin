@@ -28,25 +28,59 @@ The file is also a valid baseline: `-Dpinkypromise.baseline=old-contract.txt`. S
 # keys plugin: goalPrefix requiredJavaVersion requiredMavenVersion
 # keys goal: phase requiresProject aggregator threadSafe deprecated
 # keys param: alias type required property expression default deprecated values
+# keys property: type values
 plugin facepalm-maven-plugin goalPrefix=facepalm requiredJavaVersion=17 requiredMavenVersion=3.6.3
+...
+param scan.patterns type=dev.nichar.facepalm.config.PatternConfig required=false
+property scan.patterns.disabledPatterns type=java.util.Set
+property scan.patterns.overrides type=java.util.List
 ...
 param scan.scoringStrategy type=dev.nichar.facepalm.engine.ScoringStrategy required=false property=scoring.strategy default=WEIGHTED_QUADRATIC values=AVERAGE,GATEKEEPER,GEOMETRIC,ROOT_MEAN_SQUARE,WEIGHTED_QUADRATIC
 ...
 ```
 
-Apart from comments and the keys that need the plugin's classes ([enum constants](#enum-constants)), it equals the committed contract file. The `# keys <kind>:` comment lines declare which kinds of lines and which keys the contract can carry. A contract without them (a `plugin.xml`, or a file written by `dump`) carries the keys listed above. Contract parts that only pinkypromise can know are new keys (such as `values`) or new kinds of lines. Parts only the plugin's own build knows are [extra sections](#extra-sections).
+Apart from comments and the parts that need the plugin's classes ([enum constants](#enum-constants) and [properties of parameter types](#properties-of-parameter-types)), it equals the committed contract file. The `# keys <kind>:` comment lines declare which kinds of lines and which keys the contract can carry. A contract without them (a `plugin.xml`, or a file written by `dump`) carries the keys listed above. Contract parts that only pinkypromise can know are new keys (such as `values`) or new kinds of lines. Parts only the plugin's own build knows are [extra sections](#extra-sections).
 
 ### Enum constants
 
 `plugin.xml` names the type of an enum parameter, not its constants. `embed` (and `check`, for the current build) loads the type from the project's classes and runtime dependencies (`requiresDependencyResolution = runtime`) and writes its constants, sorted and comma-separated, as the key `values` at the end of the parameter line. An enum without constants has `values=""`.
 
-- The class loader sees only the project's runtime class path and the JDK, not pinkypromise's or Maven's classes, and it is closed after use.
+- The class loader sees only the project's runtime class path and the JDK, not pinkypromise's classes, and it is closed after use. Maven's API, which is `provided` and so not on the runtime class path, is asked only for classes the class path does not have, so that Mojo classes load; its types are never part of the contract.
 - The enum is loaded without being initialized: its constants are read from its fields, so no code of the plugin runs.
 - JDK types (e.g. `java.util.concurrent.TimeUnit`), primitives, arrays and non-enum types get no `values`, so the contract does not depend on the JDK that builds it.
 - A nested enum may be written with dots (`a.b.Outer.Inner`) or as its binary name (`a.b.Outer$Inner`).
 - A type that cannot be loaded (e.g. one of its public fields needs a `provided` dependency) is warned about once and gets no `values`; the build does not fail.
 
 `dump` does not write `values`, so the committed file keeps facepalm's format (see [Format compatibility](#format-compatibility)), and `verify-dump` does not need the project's classes.
+
+### Properties of parameter types
+
+`plugin.xml` gives the type of a parameter such as facepalm's `scan.patterns` (`dev.nichar.facepalm.config.PatternConfig`), not the child elements a POM sets in it (`<patterns><overrides>...`). Renaming one breaks those POMs. So `embed` (and `check`, for the current build) walks the type of each parameter and writes one `property` line per settable property, right after the parameter line, depth first and sorted by name on each level:
+
+```
+param scan.patterns type=dev.nichar.facepalm.config.PatternConfig required=false
+property scan.patterns.disabledPatterns type=java.util.Set
+property scan.patterns.overrides type=java.util.List
+property scan.patterns.overrides.name type=java.lang.String
+property scan.patterns.overrides.strategy type=dev.nichar.facepalm.engine.ScoringStrategy values=AVERAGE,GATEKEEPER
+```
+
+A property is found the way Maven's configurator (Eclipse Sisu) resolves a child element `<name>`:
+
+- A public `set<Name>` or `add<Name>` method with one parameter, or a field of any visibility, declared by the type or one of its superclasses. Its type is that of the setter, else the adder, else the field; among overloaded setters, the first parameter type by name.
+- Static, final, transient and synthetic fields are left out. Maven does not set static fields; final and transient fields hold state the plugin computes, such as facepalm's `activePatterns`, not configuration.
+- A property line carries the raw `type` and, for an enum of the class path, its constants as `values`, as a parameter does.
+
+What is walked:
+
+- A type of the project's class path (a bean). JDK types, enums, primitives, annotations and Maven's own types are not.
+- The element type of a collection, from its generic type argument (`List<CustomPattern>`; a wildcard or type variable stands for its bound), and the component type of an array. The element's properties are named after the collection: `scan.patterns.overrides.name`. For a collection parameter, `plugin.xml` gives only `java.util.List`; the element type comes from the parameter's field or setter in the Mojo class, which is why Mojo classes are loaded. A raw collection is not walked.
+- Not a `Map` or `Properties`: their child elements are free keys with text values.
+- A type already being walked (a cycle, such as a tree node with a list of nodes) is not walked again. The walk stops 8 levels below the parameter, with a warning.
+
+Nothing is initialized. A bean whose properties cannot be read (e.g. a field needs a `provided` dependency) is warned about once and has no property lines; the build does not fail.
+
+Like `values`, `property` lines are only in the embedded contract, never in `dump`'s file, and a baseline without them in its schema compares none: `check` reports `property lines` as not comparable. They are compared as parameters are: added minor, removed (or renamed) major, type by the same compatibility rules; see [Rules](rules.md).
 
 A key or kind of line that only one of the two contracts can carry is not compared, since its absence from the other one says nothing: a baseline released before the plugin used `embed`, or embedded by an older pinkypromise, cannot have it. `check` reports such keys once, not as added or removed:
 
@@ -67,7 +101,7 @@ pattern "AWS Secret Key"
 pattern JWT
 ```
 
-- The file name is the section name: lower-case letters and digits, starting with a letter, with single hyphens between them (`pattern`, `report-field`, `cli-option`). `plugin`, `goal` and `param` are taken. Only `.txt` files directly in the directory are sections; other files and subdirectories are left out.
+- The file name is the section name: lower-case letters and digits, starting with a letter, with single hyphens between them (`pattern`, `report-field`, `cli-option`). `plugin`, `goal`, `param` and `property` are taken. Only `.txt` files directly in the directory are sections; other files and subdirectories are left out.
 - Every line is `<section> <name> key=value...` in the contract file format: the first word is the section name, then the name of the line, then optional attributes. A name or value with whitespace or quotes is quoted (`"AWS Access Key"`), a quote inside escaped with a backslash. Lines starting with `#` and blank lines are comments; the order of lines does not matter.
 - The name identifies the line and is unique in its section. So a line whose attributes differ is changed, and a line with another name is a removed and an added line.
 - Rules: a line added is minor; a line removed, or an attribute added, removed or changed, is major (see [Rules](rules.md)). Put into a section only what users depend on: a pattern's name that suppressions and SARIF consumers use, not its risk score that is tuned in every release.
@@ -99,7 +133,7 @@ Quoting every name is fine: `"JWT"` and `JWT` are the same name. The same way, f
 
 ## Format compatibility
 
-The format is the one of facepalm-maven-plugin's former `semver-check.py`, so facepalm's committed `plugin-contract.txt` passes `verify-dump` unchanged. The only additions are `deprecated=true` for deprecated goals and parameters, and the goal keys from `requiresDependencyResolution` on, which appear only for values other than Maven's defaults. Keys that need the plugin's classes, such as `values`, are only in the [embedded contract](#embedded-contract): facepalm's committed file has `scan.scoringStrategy` without its constants, and would otherwise be stale.
+The format is the one of facepalm-maven-plugin's former `semver-check.py`, so facepalm's committed `plugin-contract.txt` passes `verify-dump` unchanged. The only additions are `deprecated=true` for deprecated goals and parameters, and the goal keys from `requiresDependencyResolution` on, which appear only for values other than Maven's defaults. Keys and lines that need the plugin's classes, such as `values` and `property` lines, are only in the [embedded contract](#embedded-contract): facepalm's committed file has `scan.scoringStrategy` without its constants and `scan.patterns` without its properties, and would otherwise be stale.
 
 ## Pull request labels
 

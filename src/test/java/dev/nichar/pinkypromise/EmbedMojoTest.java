@@ -65,14 +65,47 @@ class EmbedMojoTest {
 
     @Test
     void enumTypeThatCannotBeLoadedWarns() throws Exception {
+        Files.writeString(dir.resolve("plugin.xml"), MojoHarness.ENUM_DESCRIPTOR
+            .replace("dev.nichar.pinkypromise.contract.ScoringStrategy", "com.example.MissingStrategy"));
+
+        mojo.execute();
+
+        assertThat(Files.readString(embedded)).contains("param run.greeting type=com.example.MissingStrategy "
+            + "required=false property=demo.greeting default=Hello\n");
+        assertThat(harness.lines("warn")).singleElement().asString()
+            .startsWith("Cannot load com.example.MissingStrategy, the type of run.greeting");
+    }
+
+    @Test
+    void typeOutsideTheClassPathIsLeftOutWithoutAWarning() throws Exception {
+        // Without class path elements, the enum is only reachable through the fallback to Maven's class loader.
         Files.writeString(dir.resolve("plugin.xml"), MojoHarness.ENUM_DESCRIPTOR);
 
         mojo.execute();
 
         assertThat(Files.readString(embedded)).contains("param run.greeting type=dev.nichar.pinkypromise.contract."
             + "ScoringStrategy required=false property=demo.greeting default=Hello\n");
-        assertThat(harness.lines("warn")).singleElement().asString()
-            .startsWith("Cannot load dev.nichar.pinkypromise.contract.ScoringStrategy, the type of run.greeting");
+        assertThat(harness.lines("warn")).isEmpty();
+    }
+
+    @Test
+    void embedsThePropertiesOfAListParameterFromItsMojoField() throws Exception {
+        Files.writeString(dir.resolve("plugin.xml"), MojoHarness.DESCRIPTOR
+            .replace("<goal>run</goal>", "<goal>run</goal><implementation>dev.nichar.pinkypromise.contract."
+                + "PropertyFixtures$ScanMojo</implementation>")
+            .replace("<name>greeting</name><type>java.lang.String</type>",
+                "<name>customPatterns</name><type>java.util.List</type>"));
+        set(mojo, "classpathElements", MojoHarness.testClasspath());
+
+        mojo.execute();
+
+        assertThat(Files.readString(embedded)).contains("# keys property: type values\n",
+            "param run.customPatterns type=java.util.List required=false\n"
+                + "property run.customPatterns.alternatives type=dev.nichar.pinkypromise.contract.PropertyFixtures"
+                + "$CustomPattern[]\n",
+            "property run.customPatterns.strategy type=dev.nichar.pinkypromise.contract.ScoringStrategy "
+                + "values=AVERAGE,GATEKEEPER,WEIGHTED_QUADRATIC\n");
+        assertThat(harness.lines("warn")).isEmpty();
     }
 
     @Test

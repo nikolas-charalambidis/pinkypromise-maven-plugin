@@ -15,10 +15,13 @@ import java.util.function.Consumer;
 
 /**
  * Adds the contract parts that need the plugin's classes to a contract read from {@code plugin.xml}: the constants of
- * enum-typed parameters, as the key {@code values}, sorted and comma-separated:
+ * enum-typed parameters, as the key {@code values}, sorted and comma-separated, and the settable properties of the
+ * types of parameters, as {@link Kind#PROPERTY} lines after their parameter ({@link PropertyReader}):
  *
  * <pre>
  * param scan.scoringStrategy type=dev.nichar.facepalm.engine.ScoringStrategy ... values=AVERAGE,GATEKEEPER,GEOMETRIC
+ * param scan.patterns type=dev.nichar.facepalm.config.PatternConfig required=false
+ * property scan.patterns.overrides type=java.util.List
  * </pre>
  *
  * <p>
@@ -31,31 +34,59 @@ public final class ClassReader {
     /** The key of the sorted, comma-separated constants of an enum-typed parameter. */
     public static final String VALUES = "values";
 
-    /** The keys of a contract with the parts {@link #read} adds: those of a plugin descriptor plus {@link #VALUES}. */
-    public static final Schema SCHEMA = Schema.DESCRIPTOR.with(Kind.PARAM, VALUES);
+    /** The key of the raw type of a property. */
+    public static final String TYPE = "type";
+
+    /**
+     * The keys of a contract with the parts {@link #read} adds: those of a plugin descriptor plus {@link #VALUES} on
+     * parameters, and {@link Kind#PROPERTY} lines with {@link #TYPE} and {@link #VALUES}.
+     */
+    public static final Schema SCHEMA = Schema.DESCRIPTOR.with(Kind.PARAM, VALUES).with(Kind.PROPERTY, TYPE)
+        .with(Kind.PROPERTY, VALUES);
 
     private ClassReader() {
     }
 
     /**
-     * Adds the constants of enum-typed parameters to a contract.
+     * Adds the constants of enum-typed parameters and the properties of parameter types to a contract, without the
+     * Mojo classes: the element types of collection parameters are unknown, so they are not walked.
      *
      * @param contract the contract read from {@code plugin.xml}
      * @param classes the classes of the plugin and its runtime dependencies
-     * @param warnings receives one message per type that cannot be loaded
-     * @return the contract with {@link #VALUES} on enum-typed parameters, and the schema {@link #SCHEMA}
+     * @param warnings receives one message per type that cannot be loaded or read
+     * @return the contract with {@link #VALUES} on enum-typed parameters, {@link Kind#PROPERTY} lines, and the schema
+     * {@link #SCHEMA}
      */
     public static Contract read(Contract contract, ProjectClasses classes, Consumer<String> warnings) {
+        return read(contract, Map.of(), classes, warnings);
+    }
+
+    /**
+     * Adds the constants of enum-typed parameters and the properties of parameter types to a contract.
+     *
+     * @param contract the contract read from {@code plugin.xml}
+     * @param implementations the Mojo class name by goal ({@link DescriptorReader#implementations}), to read the
+     * element types of collection parameters
+     * @param classes the classes of the plugin and its runtime dependencies
+     * @param warnings receives one message per type that cannot be loaded or read
+     * @return the contract with {@link #VALUES} on enum-typed parameters, {@link Kind#PROPERTY} lines after their
+     * parameters, and the schema {@link #SCHEMA}
+     */
+    public static Contract read(Contract contract,
+                                Map<String, String> implementations,
+                                ProjectClasses classes,
+                                Consumer<String> warnings) {
+        PropertyReader properties = new PropertyReader(classes, implementations, warnings);
         Map<String, String> constantsByType = new HashMap<>();
         List<Entry> entries = new ArrayList<>(contract.entries().size());
         for (Entry entry : contract.entries()) {
             String type = entry.get("type");
-            if (!Kind.PARAM.equals(entry.kind()) || !loadable(type)) {
+            if (!Kind.PARAM.equals(entry.kind())) {
                 entries.add(entry);
                 continue;
             }
             // Not computeIfAbsent: a type without constants maps to null, and is still loaded (and warned about) once.
-            if (!constantsByType.containsKey(type)) {
+            if (loadable(type) && !constantsByType.containsKey(type)) {
                 constantsByType.put(type, constants(type, entry.name(), classes, warnings));
             }
             String constants = constantsByType.get(type);
@@ -66,6 +97,7 @@ public final class ClassReader {
                 attributes.put(VALUES, constants);
                 entries.add(new Entry(entry.kind(), entry.name(), attributes));
             }
+            entries.addAll(properties.read(entry));
         }
         return new Contract(entries, SCHEMA);
     }

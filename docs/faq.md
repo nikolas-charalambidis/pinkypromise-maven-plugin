@@ -14,7 +14,9 @@ As far as we found, no other tool compares a Maven plugin descriptor with a prev
 
 - **Behavior behind an unchanged declaration**, unless declared or caught by tests; see [Behavior changes](configuration.md#behavior-changes). This includes defaults computed in Java code: `plugin.xml` only has the annotation's `defaultValue`.
 - **Output formats** (JSON fields, report files), pattern or rule names, CLI options: not by themselves. Have a test write them as an [extra section](contract-file.md#extra-sections), or declare their changes as behavior changes.
-- **Enum constants of a baseline without an embedded contract**: `plugin.xml` has only the type, so constants are compared from the first release built with `embed`; see [Enum constants](contract-file.md#enum-constants). Enums nested in parameter types are not read yet.
+- **Enum constants and nested properties of a baseline without an embedded contract**: `plugin.xml` has only the type, so constants and the properties of parameter types are compared from the first release built with `embed`; see [Enum constants](contract-file.md#enum-constants) and [Properties of parameter types](contract-file.md#properties-of-parameter-types).
+- **Defaults of nested properties**: field initializers are not read yet, so a changed default of a nested property needs a [behavior change](configuration.md#behavior-changes).
+- **Element types the configurator derives at run time**: a raw collection, a collection subclass, or an element chosen with `implementation="..."` in the POM is not walked; only generic type arguments are.
 - **Old descriptors**: only annotation-based descriptors are tested; namespaced (Maven 4) descriptors are read by local element names.
 
 ## Does it find the baseline by itself?

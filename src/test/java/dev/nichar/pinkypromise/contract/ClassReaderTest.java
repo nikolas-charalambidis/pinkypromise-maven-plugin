@@ -75,6 +75,8 @@ class ClassReaderTest {
         assertThat(ClassReader.SCHEMA.keys().get(Kind.PARAM)).containsExactly("alias", "type", "required",
             "property", "expression", "default", "deprecated", "values");
         assertThat(ClassReader.SCHEMA.keys().get(Kind.GOAL)).isEqualTo(Schema.DESCRIPTOR.keys().get(Kind.GOAL));
+        assertThat(ClassReader.SCHEMA.keys().get(Kind.PROPERTY)).containsExactly("type", "values");
+        assertThat(ClassReader.SCHEMA.format()).endsWith("# keys property: type values\n");
     }
 
     @Test
@@ -95,7 +97,7 @@ class ClassReaderTest {
         String contract = param("java.util.concurrent.TimeUnit") + param("int").replace("scoringStrategy", "a")
             + param("java.lang.String[]").replace("scoringStrategy", "b")
             + param("java.util.List<java.lang.String>").replace("scoringStrategy", "c")
-            + param(ClassReaderTest.class.getName()).replace("scoringStrategy", "d")
+            + param(PropertyFixtures.class.getName()).replace("scoringStrategy", "d")
             + "param scan.e required=false\n";
 
         assertThat(read(contract)).isEqualTo(contract);
