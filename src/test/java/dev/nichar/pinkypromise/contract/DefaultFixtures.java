@@ -8,7 +8,6 @@ package dev.nichar.pinkypromise.contract;
 import java.io.File;
 import java.math.BigDecimal;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -84,7 +83,7 @@ final class DefaultFixtures {
 
         private Set<String> highRiskExtensions = Set.of(".yml", ".env", ".properties");
 
-        private List<String> emptyMarkers = new ArrayList<>();
+        private List<String> emptyMarkers = List.of();
 
         private List<String> noMarkers;
 
