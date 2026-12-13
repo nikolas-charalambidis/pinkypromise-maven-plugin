@@ -16,7 +16,8 @@ import java.util.Locale;
  *
  * @param baseline what was compared with, e.g. {@code 1.1.0}
  * @param changes the changes, ignored ones included
- * @param allowed the highest level the target version allows
+ * @param allowed the highest level the target version allows, or {@code null} when nothing limits it: the report
+ * then only tells the level the changes need
  * @param notComparable the kinds of lines and keys only one of the contracts can have, so they were not compared
  */
 public record Report(String baseline, List<Change> changes, Level allowed, List<String> notComparable) {
@@ -72,16 +73,30 @@ public record Report(String baseline, List<Change> changes, Level allowed, List<
      * @return {@code true} when the check fails
      */
     public boolean violated() {
-        return level().exceeds(allowed);
+        return allowed != null && level().exceeds(allowed);
+    }
+
+    /**
+     * Tells whether a change needs more than the target version allows.
+     *
+     * @param change one of the changes
+     * @return {@code true} when the change is not ignored and its level exceeds the allowed one
+     */
+    public boolean exceeds(Change change) {
+        return allowed != null && change.effectiveLevel().exceeds(allowed);
     }
 
     /**
      * Returns the one-line verdict.
      *
-     * @return e.g. {@code Needs a major release, but the target version allows only minor changes.}
+     * @return e.g. {@code Needs a major release, but the target version allows only minor changes.}, or
+     * {@code Needs: minor.} when nothing limits the level
      */
     public String verdict() {
         Level level = level();
+        if (allowed == null) {
+            return String.format(Locale.ROOT, "Needs: %s.", level.label());
+        }
         if (violated()) {
             return String.format(Locale.ROOT, "Needs a %s release, but the target version allows only %s changes.",
                 level.label(), allowed.label());
@@ -143,7 +158,7 @@ public record Report(String baseline, List<Change> changes, Level allowed, List<
         StringBuilder out = new StringBuilder("{\n");
         out.append("  \"baseline\": ").append(Json.string(baseline)).append(",\n");
         out.append("  \"level\": ").append(Json.string(level().label())).append(",\n");
-        out.append("  \"allowed\": ").append(Json.string(allowed.label())).append(",\n");
+        out.append("  \"allowed\": ").append(Json.string(allowed != null ? allowed.label() : null)).append(",\n");
         out.append("  \"violated\": ").append(violated()).append(",\n");
         out.append("  \"notComparable\": [");
         for (int i = 0; i < notComparable.size(); i++) {

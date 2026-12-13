@@ -1,0 +1,3 @@
+plugin greeter-maven-plugin goalPrefix=greeter
+goal greet phase=validate
+param greet.name type=java.lang.String required=false property=greeter.name default=World

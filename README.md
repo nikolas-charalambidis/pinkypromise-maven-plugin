@@ -92,6 +92,8 @@ An intended change can be accepted with an `<ignore>` and a justification, and a
 
 This repository checks its own contract on every build.
 
+`compare` compares two contracts given as files (contract files, `plugin.xml`s or plugin JARs) without a project or a build, for workflows that must not build the code they look at, such as labeling pull requests from forks; see [Comparing two files](docs/configuration.md#comparing-two-files) and [CI setup](docs/ci.md#labeling-pull-requests).
+
 ---
 
 ## How it works

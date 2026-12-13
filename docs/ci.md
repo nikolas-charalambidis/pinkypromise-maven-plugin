@@ -75,6 +75,76 @@ Do not set `allowedLevel` here: with it, the range is not limited to versions lo
 
 Run it in the build that verifies the release, before the step that deploys it, as `check` is bound to `verify`. A separate deploy build without `baselineVersion` skips the check; do not pass `-Dpinkypromise.skip` there, as it also skips `embed` and the deployed JAR would lack its contract.
 
+## Labeling pull requests
+
+A pull request from a fork gets a read-only token in `pull_request` workflows, so it cannot be labeled there. A `pull_request_target` workflow has a token that can label it, but runs with the base repository's secrets and permissions, so it must never build or run the pull request's code: not its sources, not its `pom.xml`, not its `.mvn/` (extensions and `maven.config` run on any Maven call in that directory). `compare` needs no project, so the workflow checks out nothing: it fetches the contract file of the base and of the pull request's head through the API, as data, and compares them with a released pinkypromise.
+
+```yaml
+name: Contract Label
+
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] no checkout, no PR code is run; only its contract file is read as data
+    branches: [ master, 'release/**' ]
+    paths: [ 'src/main/contract/plugin-contract.txt' ]
+    types: [ opened, synchronize, reopened ]
+
+permissions: {}
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read       # Read the contract files
+      pull-requests: write # Label the pull request
+      issues: write        # Create the label when it does not exist
+    steps:
+      # No cache: a pull_request_target job must not restore what another workflow could have written.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compare the contract files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PINKYPROMISE: dev.nichar:pinkypromise-maven-plugin:1.0.0 # A released version, never the pull request's
+        run: |
+          file=src/main/contract/plugin-contract.txt
+          mkdir -p base pr
+          # The head commit of a fork's pull request can be read from the base repository too.
+          gh api "repos/$GH_REPO/contents/$file?ref=$BASE_SHA" -H 'Accept: application/vnd.github.raw' > base/plugin-contract.txt \
+            || : > base/plugin-contract.txt # A new contract file: every line is an addition
+          if ! gh api "repos/$GH_REPO/contents/$file?ref=$HEAD_SHA" -H 'Accept: application/vnd.github.raw' > pr/plugin-contract.txt; then
+            echo "The pull request removes $file; nothing to compare."
+            exit 0
+          fi
+          mvn -B -ntp "$PINKYPROMISE:compare" \
+            -Dpinkypromise.old=base/plugin-contract.txt -Dpinkypromise.new=pr/plugin-contract.txt
+      - name: Label Breaking Changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          [ -f target/pinkypromise-report.json ] || exit 0
+          level=$(jq -r .level target/pinkypromise-report.json)
+          echo "Needed level: $level"
+          if [ "$level" = major ]; then
+            if ! gh api "repos/$GH_REPO/labels/breaking" --silent 2>/dev/null; then
+              gh label create breaking --color B60205 --description "Breaking change: needs a major release"
+            fi
+            gh api --method POST "repos/$GH_REPO/issues/$PR/labels" -f 'labels[]=breaking' --silent
+          fi
+```
+
+- Unlike a grep of the diff for removed lines, the level follows the [Rules](rules.md): a deprecation is minor and `boolean` to `Boolean` a patch, so neither is labeled `breaking`.
+- `<ignore>`s in the POM are not applied (see [Comparing two files](configuration.md#comparing-two-files)), so an accepted breaking change is still labeled. The label is not removed automatically, as it may have been set by hand (e.g. for a `feat!:` title); remove it when it does not apply.
+- The report lands in the job summary, and `-Dpinkypromise.allowedLevel=minor` would also fail the job on a breaking change; the label is the only output here, so the workflow only reports.
+- Pin the actions by commit SHA, and pinkypromise by an exact released version.
+
 ## Notes
 
 - The baseline JAR and the versions of a range are resolved from the project and plugin repositories. A release whose deployment is not yet published (e.g. still "validated" in the Central Portal) is not in the metadata yet, so a range picks the release before it.

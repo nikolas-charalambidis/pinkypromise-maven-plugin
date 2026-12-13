@@ -5,7 +5,7 @@ A Maven plugin for Maven plugin authors (`dev.nichar:pinkypromise-maven-plugin`,
 - Packaging: `maven-plugin`, single module
 - Java: 17 (`maven.compiler.release`)
 - Runs on Maven 3.6.3 to 4; the build itself needs Maven 3.9+ (enforcer)
-- Goals: `check` (`verify`), `dump` (`process-classes`), `verify-dump` (`verify`)
+- Goals: `check` (`verify`), `dump` (`process-classes`), `verify-dump` (`verify`), `embed` (`process-classes`), `compare` (no phase, `requiresProject = false`)
 - DI: Eclipse Sisu, JSR-330 `javax.inject` (NOT `jakarta.inject`)
 - No runtime dependencies beyond the Maven API provided by Maven (`report/Json` writes JSON by hand)
 
@@ -20,6 +20,9 @@ src/main/java/dev/nichar/pinkypromise/
   DumpMojo.java              # @Mojo(name="dump"): writes the committed contract file
   VerifyDumpMojo.java        # @Mojo(name="verify-dump"): fails when the committed contract file is stale
   EmbedMojo.java             # @Mojo(name="embed"): writes the contract into the JAR (META-INF/pinkypromise/plugin-contract.txt)
+  CompareMojo.java           # @Mojo(name="compare"): compares two files (contract, plugin.xml, JAR) without a project
+  ContractFiles.java         # Reads a contract file, plugin.xml or JAR given to check (baseline) or compare
+  ReportOutput.java          # Logs and writes the Report of check and compare (Markdown, JSON, job summary)
   Ignore.java                # <ignore>: accepted change with a mandatory justification
   BehaviorChange.java        # <behaviorChange>: declared change the descriptor cannot show
   contract/                  # The model (Contract, Entry, Kind, Schema), the parser of plugin.xml and of the
@@ -89,6 +92,7 @@ The `verify` phase enforces **all** of these. A change is not done until `mvn cl
 
 - Unit tests: JUnit 5 + AssertJ, in `src/test/java`, one test class per production class where it makes sense.
 - Integration tests: `itf-jupiter-extension` spawns real Maven builds against fixture projects under `src/test/resources-its/dev/nichar/pinkypromise/<IT class>/`. Fixtures are filtered so `${project.version}` resolves to the version under test — keep `<filtering>true</filtering>` intact. `-Dits.maven.home` selects the Maven they run on.
+- `CompareIT` runs `compare` without a project: itf always reads the `pom.xml` of the directory it ran Maven in, so this test starts the Maven of `maven.home` itself in a directory without one, with a local repository copied from `target/itf-repo` and the version from the `its.plugin.version` system property (failsafe).
 - A behavior change of a goal (exit code, files written, log lines) needs an integration test that asserts it.
 
 ## Commit messages
