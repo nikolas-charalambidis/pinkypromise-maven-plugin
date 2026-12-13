@@ -140,15 +140,7 @@ public final class DescriptorReader {
      * @throws IOException when the XML cannot be parsed
      */
     public static Contract read(InputStream in) throws IOException {
-        Element root;
-        try {
-            root = builder().parse(in).getDocumentElement();
-        } catch (SAXException | ParserConfigurationException e) {
-            throw new IOException("Cannot parse the plugin descriptor: " + e.getMessage(), e);
-        }
-        if (!"plugin".equals(localName(root))) {
-            throw new IOException("Not a plugin descriptor: the root element is <" + localName(root) + ">");
-        }
+        Element root = root(in);
 
         List<Entry> entries = new ArrayList<>();
         Map<String, String> plugin = new LinkedHashMap<>();
@@ -163,6 +155,40 @@ public final class DescriptorReader {
             readGoal(mojo, entries);
         }
         return new Contract(entries);
+    }
+
+    /**
+     * Reads the Mojo class of each goal of a plugin descriptor, where {@link ClassReader} looks up the generic types
+     * of collection parameters, which {@code plugin.xml} gives without their element type.
+     *
+     * @param in the descriptor XML
+     * @return the fully qualified class names by goal, in descriptor order
+     * @throws IOException when the XML cannot be parsed
+     */
+    public static Map<String, String> implementations(InputStream in) throws IOException {
+        Map<String, String> implementations = new LinkedHashMap<>();
+        for (Element mojo : children(child(root(in), "mojos"), "mojo")) {
+            String goal = text(mojo, "goal");
+            String implementation = text(mojo, "implementation");
+            if (goal != null && implementation != null) {
+                implementations.put(goal, implementation);
+            }
+        }
+        return implementations;
+    }
+
+    /** Parses a plugin descriptor and returns its root element. */
+    private static Element root(InputStream in) throws IOException {
+        Element root;
+        try {
+            root = builder().parse(in).getDocumentElement();
+        } catch (SAXException | ParserConfigurationException e) {
+            throw new IOException("Cannot parse the plugin descriptor: " + e.getMessage(), e);
+        }
+        if (!"plugin".equals(localName(root))) {
+            throw new IOException("Not a plugin descriptor: the root element is <" + localName(root) + ">");
+        }
+        return root;
     }
 
     private static void readGoal(Element mojo, List<Entry> entries) {

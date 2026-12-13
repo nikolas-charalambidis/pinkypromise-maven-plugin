@@ -21,6 +21,12 @@ import java.util.List;
  * pinkypromise's own classes nor Maven's leak in. Classes are loaded without being initialized, so no code of the
  * plugin runs. Close it when done, which releases the JARs.
  * </p>
+ * <p>
+ * The runtime class path of a plugin leaves out Maven's API, which is {@code provided}. A Mojo class cannot be loaded
+ * without its superclass {@code AbstractMojo}, so a class loader may get a fallback: the class loader of Maven's API,
+ * asked only for a class the class path does not have, as Maven's plugin realm imports it from Maven's core. Its
+ * classes are never {@linkplain #defines(Class) defined} by the class path, so they are not part of the contract.
+ * </p>
  */
 public final class ProjectClasses implements Closeable {
 
@@ -28,17 +34,29 @@ public final class ProjectClasses implements Closeable {
     private final URLClassLoader loader;
 
     /**
-     * Creates a class loader over a class path.
+     * Creates a class loader over a class path, without a fallback.
      *
      * @param classpath the class directories and JARs, e.g. the project's runtime class path elements
      * @throws IOException when an element cannot be turned into a URL
      */
     public ProjectClasses(List<Path> classpath) throws IOException {
+        this(classpath, null);
+    }
+
+    /**
+     * Creates a class loader over a class path.
+     *
+     * @param classpath the class directories and JARs, e.g. the project's runtime class path elements
+     * @param fallback the class loader asked for a class the class path does not have, e.g. that of Maven's API; or
+     * {@code null} for none
+     * @throws IOException when an element cannot be turned into a URL
+     */
+    public ProjectClasses(List<Path> classpath, ClassLoader fallback) throws IOException {
         URL[] urls = new URL[classpath.size()];
         for (int i = 0; i < urls.length; i++) {
             urls[i] = classpath.get(i).toUri().toURL();
         }
-        loader = new URLClassLoader("pinkypromise-project", urls, ClassLoader.getPlatformClassLoader());
+        loader = new FallbackLoader(urls, fallback);
     }
 
     /**
@@ -79,5 +97,29 @@ public final class ProjectClasses implements Closeable {
     @Override
     public void close() throws IOException {
         loader.close();
+    }
+
+    /** A class loader over URLs that asks a fallback for the classes they do not have. */
+    private static final class FallbackLoader extends URLClassLoader {
+
+        /** The class loader asked for a class the URLs do not have, or {@code null}. */
+        private final ClassLoader fallback;
+
+        FallbackLoader(URL[] urls, ClassLoader fallback) {
+            super("pinkypromise-project", urls, ClassLoader.getPlatformClassLoader());
+            this.fallback = fallback;
+        }
+
+        @Override
+        protected Class<?> findClass(String name) throws ClassNotFoundException {
+            try {
+                return super.findClass(name);
+            } catch (ClassNotFoundException e) {
+                if (fallback == null) {
+                    throw e;
+                }
+                return fallback.loadClass(name);
+            }
+        }
     }
 }

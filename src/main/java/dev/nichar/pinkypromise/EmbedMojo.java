@@ -24,8 +24,8 @@ import org.apache.maven.plugins.annotations.ResolutionScope;
  * Writes the full contract of the plugin to {@code META-INF/pinkypromise/plugin-contract.txt} in the build output, so
  * it is packaged into the plugin JAR. {@code pinkypromise:check} reads it from a baseline JAR instead of the plugin
  * descriptor, and so also compares the contract parts that only pinkypromise knows. The lines are the ones
- * {@code pinkypromise:dump} writes, plus the keys that need the plugin's classes, such as the constants of enum
- * parameters; comment lines declare which keys the contract can carry.
+ * {@code pinkypromise:dump} writes, plus the parts that need the plugin's classes: the constants of enum parameters and
+ * the settable properties of parameter types; comment lines declare which kinds and keys the contract can carry.
  */
 @Mojo(name = "embed", defaultPhase = LifecyclePhase.PROCESS_CLASSES, threadSafe = true, requiresDependencyResolution = ResolutionScope.RUNTIME)
 public class EmbedMojo extends AbstractContractMojo {
@@ -34,7 +34,10 @@ public class EmbedMojo extends AbstractContractMojo {
     @Parameter(defaultValue = "${project.build.outputDirectory}", readonly = true, required = true)
     private File outputDirectory;
 
-    /** The project's classes and runtime dependencies, to read the constants of enum parameters. */
+    /**
+     * The project's classes and runtime dependencies, to read the constants of enum parameters and the properties of
+     * parameter types.
+     */
     @Parameter(defaultValue = "${project.runtimeClasspathElements}", readonly = true, required = true)
     private List<String> classpathElements = List.of();
 

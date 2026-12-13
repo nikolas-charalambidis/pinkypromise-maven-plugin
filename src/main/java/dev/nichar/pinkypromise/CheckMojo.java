@@ -79,8 +79,8 @@ public class CheckMojo extends AbstractContractFileMojo {
     private MavenSession session;
 
     /**
-     * The project's classes and runtime dependencies, to read the constants of enum parameters, which a baseline's
-     * embedded contract carries.
+     * The project's classes and runtime dependencies, to read the constants of enum parameters and the properties of
+     * parameter types, which a baseline's embedded contract carries.
      */
     @Parameter(defaultValue = "${project.runtimeClasspathElements}", readonly = true, required = true)
     private List<String> classpathElements = List.of();

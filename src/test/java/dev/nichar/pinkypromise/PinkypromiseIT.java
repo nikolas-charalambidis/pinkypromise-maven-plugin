@@ -44,7 +44,8 @@ import org.junit.jupiter.api.TestMethodOrder;
  * contract embedded, for {@link #embedded_baseline_is_compared}, and {@link #enum_release_is_installed} version 1.0.0
  * of the {@code enum_next_release} plugin, for {@link #enum_constants_are_compared}, and
  * {@link #sections_release_is_installed} version 1.0.0 of the {@code sections_next_release} plugin, for
- * {@link #extra_sections_are_compared}.
+ * {@link #extra_sections_are_compared}, and {@link #nested_release_is_installed} version 1.0.0 of the
+ * {@code nested_next_release} plugin, for {@link #nested_properties_are_compared}.
  * <p>
  * Most tests build the shared {@code greeter} fixture with different {@code -D} properties and profiles: version
  * 1.1.0 of a plugin, with local baseline contracts of 1.0.0 in {@code baselines/}.
@@ -78,6 +79,12 @@ class PinkypromiseIT {
      * section {@code pattern} removed and one added.
      */
     private static final String SECTIONS_NEXT_RELEASE = "dev/nichar/pinkypromise/PinkypromiseIT/sections_next_release";
+
+    /**
+     * Release 1.1.0 of the plugin {@code nested_release_is_installed} installs as 1.0.0, with a renamed and an added
+     * property of a parameter's type.
+     */
+    private static final String NESTED_NEXT_RELEASE = "dev/nichar/pinkypromise/PinkypromiseIT/nested_next_release";
 
     /** The parameter line of {@code scan.scoringStrategy} without its constants. */
     private static final String SCORING_STRATEGY = "param scan.scoringStrategy type=dev.nichar.it.ScoringStrategy "
@@ -626,6 +633,90 @@ class PinkypromiseIT {
                     + "pattern.",
                 "Needs: none (allowed: minor).")
             .noneMatch(line -> line.startsWith("Extra sections compared"));
+    }
+
+    /**
+     * Installs release 1.0.0 of a plugin with parameters of bean types and its contract embedded, with the properties
+     * of the beans, for {@link #nested_properties_are_compared}.
+     */
+    @MavenTest
+    @Order(16)
+    @MavenGoal("install")
+    void nested_release_is_installed(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().warn().noneMatch(line -> line.startsWith("Cannot ") || line.startsWith("The "
+            + "properties of "));
+        final var jar = result.getMavenProjectResult().getTargetCacheDirectory()
+            .resolve("dev/nichar/it/nested-maven-plugin/1.0.0/nested-maven-plugin-1.0.0.jar");
+        Assertions.assertThat(embeddedContract(jar)).contains("# keys property: type values");
+        Assertions.assertThat(withoutComments(embeddedContract(jar))).containsSequence(
+            "param scan.patterns type=dev.nichar.it.PatternConfig required=false",
+            "property scan.patterns.disabledPatterns type=java.util.Set",
+            "property scan.patterns.overrides type=java.util.List",
+            "property scan.patterns.overrides.confidence type=java.lang.Integer",
+            "property scan.patterns.overrides.multiLine type=boolean",
+            "property scan.patterns.overrides.name type=java.lang.String",
+            "property scan.patterns.overrides.regex type=java.lang.String",
+            "property scan.patterns.overrides.risk type=java.lang.Integer",
+            "property scan.patterns.overrides.variants type=java.util.List",
+            "param scan.scoring type=dev.nichar.it.ScoringConfig required=false",
+            "property scan.scoring.errorThreshold type=int",
+            "property scan.scoring.strategy type=dev.nichar.it.ScoringStrategy "
+                + "values=AVERAGE,GEOMETRIC,WEIGHTED_QUADRATIC",
+            "property scan.scoring.warningThreshold type=int",
+            "param scan.skipDirs type=java.util.List required=false")
+            .noneMatch(line -> line.contains("activePatterns") || line.startsWith("property scan.skipDirs."));
+    }
+
+    /**
+     * Release 1.1.0 compared with the contract embedded in 1.0.0: a renamed property is major (removed), an added one
+     * minor. The committed contract file has no properties, as in facepalm's format; the embedded contract has them.
+     */
+    @MavenTest
+    @Order(17)
+    @MavenProjectSources(sources = NESTED_NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "1.0.0")
+    void nested_properties_are_compared(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isFailure();
+
+        assertThat(result).out().error()
+            .contains("[major] property scan.patterns.overrides.multiLine: removed (removed; builds that use it fail)",
+                MAJOR_VERDICT);
+        assertThat(result).out().info()
+            .contains("Plugin contract compared with 1.0.0: 3 change(s).",
+                "[minor] property scan.patterns.overrides.description: added (new property)",
+                "[minor] property scan.patterns.overrides.multiline: added (new property)")
+            .noneMatch(line -> line.startsWith("Not comparable"));
+        Assertions.assertThat(Files.readString(project(result).resolve("target/pinkypromise-report.json")))
+            .contains("\"kind\": \"property\", \"name\": \"scan.patterns.overrides.multiLine\"");
+        Assertions.assertThat(Files.readAllLines(project(result).resolve("src/main/contract/plugin-contract.txt")))
+            .contains("param scan.patterns type=dev.nichar.it.PatternConfig required=false")
+            .noneMatch(line -> line.startsWith("property "));
+        Assertions.assertThat(embeddedContract(project(result).resolve("target/nested-maven-plugin-1.1.0.jar")))
+            .contains("property scan.patterns.overrides.description type=java.lang.String",
+                "property scan.patterns.overrides.multiline type=boolean");
+    }
+
+    /**
+     * A baseline without properties, as a release without an embedded contract: no properties are compared, they are
+     * listed once as not comparable.
+     */
+    @MavenTest
+    @MavenProjectSources(sources = NESTED_NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baseline", content = "baselines/descriptor-1.0.0.txt")
+    @SystemProperty(value = "pinkypromise.allowedLevel", content = "minor")
+    void nested_properties_need_an_embedded_baseline(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .contains("Plugin contract compared with descriptor-1.0.0.txt: 0 change(s).",
+                "Not comparable with descriptor-1.0.0.txt, as only one of the contracts can have them: property "
+                    + "lines.",
+                "Needs: none (allowed: minor).")
+            .noneMatch(line -> line.contains("] property "));
     }
 
     /**
