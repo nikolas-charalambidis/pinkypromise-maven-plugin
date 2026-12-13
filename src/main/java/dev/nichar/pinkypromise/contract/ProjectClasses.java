@@ -18,8 +18,9 @@ import java.util.List;
  *
  * <p>
  * The class loader sees only the given class path and the JDK: its parent is the platform class loader, so neither
- * pinkypromise's own classes nor Maven's leak in. Classes are loaded without being initialized, so no code of the
- * plugin runs. Close it when done, which releases the JARs.
+ * pinkypromise's own classes nor Maven's leak in. Classes are loaded without being initialized, so loading runs no
+ * code of the plugin; only {@link DefaultReader} does, to read the defaults of properties. Close it when done, which
+ * releases the JARs.
  * </p>
  * <p>
  * The runtime class path of a plugin leaves out Maven's API, which is {@code provided}. A Mojo class cannot be loaded
@@ -92,6 +93,15 @@ public final class ProjectClasses implements Closeable {
      */
     public boolean defines(Class<?> type) {
         return type.getClassLoader() == loader;
+    }
+
+    /**
+     * Returns the class loader over the class path, the thread context class loader while code of the plugin runs.
+     *
+     * @return the class loader
+     */
+    ClassLoader loader() {
+        return loader;
     }
 
     @Override

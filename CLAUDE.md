@@ -28,7 +28,8 @@ src/main/java/dev/nichar/pinkypromise/
   contract/                  # The model (Contract, Entry, Kind, Schema), the parser of plugin.xml and of the
                              # embedded contract (DescriptorReader), the committed file format (ContractFormat), and
                              # the parts that need the plugin's classes (ClassReader: enum constants, and
-                             # PropertyReader: the settable properties of parameter types as `property` lines, read
+                             # PropertyReader: the settable properties of parameter types as `property` lines, with
+                             # their initial values as `default` from DefaultReader, which creates the beans, read
                              # through ProjectClasses, a class loader over the project's runtime class path), and the
                              # extra sections the build writes (Sections, read from a directory or a JAR; a section is
                              # a Kind)

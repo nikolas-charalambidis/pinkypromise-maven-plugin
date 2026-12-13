@@ -45,7 +45,9 @@ import org.junit.jupiter.api.TestMethodOrder;
  * of the {@code enum_next_release} plugin, for {@link #enum_constants_are_compared}, and
  * {@link #sections_release_is_installed} version 1.0.0 of the {@code sections_next_release} plugin, for
  * {@link #extra_sections_are_compared}, and {@link #nested_release_is_installed} version 1.0.0 of the
- * {@code nested_next_release} plugin, for {@link #nested_properties_are_compared}.
+ * {@code nested_next_release} plugin, for {@link #nested_properties_are_compared}, and
+ * {@link #defaults_release_is_installed} version 1.0.0 of the {@code defaults_next_release} plugin, for
+ * {@link #nested_defaults_are_compared}.
  * <p>
  * Most tests build the shared {@code greeter} fixture with different {@code -D} properties and profiles: version
  * 1.1.0 of a plugin, with local baseline contracts of 1.0.0 in {@code baselines/}.
@@ -85,6 +87,17 @@ class PinkypromiseIT {
      * property of a parameter's type.
      */
     private static final String NESTED_NEXT_RELEASE = "dev/nichar/pinkypromise/PinkypromiseIT/nested_next_release";
+
+    /**
+     * Release 1.1.0 of the plugin {@code defaults_release_is_installed} installs as 1.0.0, with a changed initial value
+     * of a property of a parameter's type.
+     */
+    private static final String DEFAULTS_NEXT_RELEASE = "dev/nichar/pinkypromise/PinkypromiseIT/defaults_next_release";
+
+    /** The warning for the bean of the {@code defaults_*} plugins without a no-arg constructor. */
+    private static final String NO_ARG_CONSTRUCTOR_WARNING = "Cannot create dev.nichar.it.PostProcessorConfig with "
+        + "its no-arg constructor, so the defaults of its properties are not in the contract: "
+        + "java.lang.NoSuchMethodException: it has no no-arg constructor";
 
     /** The parameter line of {@code scan.scoringStrategy} without its constants. */
     private static final String SCORING_STRATEGY = "param scan.scoringStrategy type=dev.nichar.it.ScoringStrategy "
@@ -649,22 +662,22 @@ class PinkypromiseIT {
             + "properties of "));
         final var jar = result.getMavenProjectResult().getTargetCacheDirectory()
             .resolve("dev/nichar/it/nested-maven-plugin/1.0.0/nested-maven-plugin-1.0.0.jar");
-        Assertions.assertThat(embeddedContract(jar)).contains("# keys property: type values");
+        Assertions.assertThat(embeddedContract(jar)).contains("# keys property: type values default");
         Assertions.assertThat(withoutComments(embeddedContract(jar))).containsSequence(
             "param scan.patterns type=dev.nichar.it.PatternConfig required=false",
             "property scan.patterns.disabledPatterns type=java.util.Set",
             "property scan.patterns.overrides type=java.util.List",
             "property scan.patterns.overrides.confidence type=java.lang.Integer",
-            "property scan.patterns.overrides.multiLine type=boolean",
+            "property scan.patterns.overrides.multiLine type=boolean default=false",
             "property scan.patterns.overrides.name type=java.lang.String",
             "property scan.patterns.overrides.regex type=java.lang.String",
             "property scan.patterns.overrides.risk type=java.lang.Integer",
             "property scan.patterns.overrides.variants type=java.util.List",
             "param scan.scoring type=dev.nichar.it.ScoringConfig required=false",
-            "property scan.scoring.errorThreshold type=int",
+            "property scan.scoring.errorThreshold type=int default=80",
             "property scan.scoring.strategy type=dev.nichar.it.ScoringStrategy "
-                + "values=AVERAGE,GEOMETRIC,WEIGHTED_QUADRATIC",
-            "property scan.scoring.warningThreshold type=int",
+                + "values=AVERAGE,GEOMETRIC,WEIGHTED_QUADRATIC default=AVERAGE",
+            "property scan.scoring.warningThreshold type=int default=40",
             "param scan.skipDirs type=java.util.List required=false")
             .noneMatch(line -> line.contains("activePatterns") || line.startsWith("property scan.skipDirs."));
     }
@@ -696,7 +709,62 @@ class PinkypromiseIT {
             .noneMatch(line -> line.startsWith("property "));
         Assertions.assertThat(embeddedContract(project(result).resolve("target/nested-maven-plugin-1.1.0.jar")))
             .contains("property scan.patterns.overrides.description type=java.lang.String",
-                "property scan.patterns.overrides.multiline type=boolean");
+                "property scan.patterns.overrides.multiline type=boolean default=false");
+    }
+
+    /**
+     * Installs release 1.0.0 of a plugin whose beans have field initializers, with its contract embedded, with the
+     * defaults of the properties, for {@link #nested_defaults_are_compared}. A bean without a no-arg constructor is
+     * skipped with one warning, and the build passes.
+     */
+    @MavenTest
+    @Order(18)
+    @MavenGoal("install")
+    void defaults_release_is_installed(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().warn().containsOnlyOnce(NO_ARG_CONSTRUCTOR_WARNING);
+        final var jar = result.getMavenProjectResult().getTargetCacheDirectory()
+            .resolve("dev/nichar/it/defaults-maven-plugin/1.0.0/defaults-maven-plugin-1.0.0.jar");
+        Assertions.assertThat(embeddedContract(jar)).contains("# keys property: type values default");
+        Assertions.assertThat(withoutComments(embeddedContract(jar))).containsSequence(
+            "param scan.evaluators type=dev.nichar.it.EvaluatorConfig required=false",
+            "property scan.evaluators.highRiskExtensions type=java.util.Set default=.env,.properties,.yaml,.yml",
+            "property scan.evaluators.interpolationPattern type=java.lang.String",
+            "property scan.evaluators.reportDir type=java.io.File default=target/facepalm",
+            "property scan.evaluators.testPathMarkers type=java.util.List default=test,mock,spec",
+            "param scan.postProcessing type=dev.nichar.it.PostProcessorConfig required=false",
+            "property scan.postProcessing.name type=java.lang.String",
+            "property scan.postProcessing.order type=int",
+            "param scan.scoring type=dev.nichar.it.ScoringConfig required=false",
+            "property scan.scoring.errorThreshold type=int default=80",
+            "property scan.scoring.failOnError type=boolean default=true",
+            "property scan.scoring.strategy type=dev.nichar.it.ScoringStrategy "
+                + "values=AVERAGE,GEOMETRIC,WEIGHTED_QUADRATIC default=WEIGHTED_QUADRATIC",
+            "property scan.scoring.warningThreshold type=int default=40");
+    }
+
+    /**
+     * Release 1.1.0 compared with the contract embedded in 1.0.0: a changed field initializer of a property is major,
+     * as for a parameter default.
+     */
+    @MavenTest
+    @Order(19)
+    @MavenProjectSources(sources = DEFAULTS_NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "1.0.0")
+    void nested_defaults_are_compared(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isFailure();
+
+        assertThat(result).out().error()
+            .contains("[major] property scan.scoring.errorThreshold: default changed from 80 to 70 (builds that rely "
+                + "on the default behave differently)", MAJOR_VERDICT);
+        assertThat(result).out().info()
+            .contains("Plugin contract compared with 1.0.0: 1 change(s).")
+            .noneMatch(line -> line.startsWith("Not comparable"));
+        assertThat(result).out().warn().contains(NO_ARG_CONSTRUCTOR_WARNING);
+        Assertions.assertThat(embeddedContract(project(result).resolve("target/defaults-maven-plugin-1.1.0.jar")))
+            .contains("property scan.scoring.errorThreshold type=int default=70");
     }
 
     /**
