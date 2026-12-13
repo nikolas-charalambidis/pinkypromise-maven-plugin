@@ -56,11 +56,14 @@ import java.util.Set;
  * <li>Instantiation strategy changed: patch.</li>
  * <li>Minimum Java or Maven version raised or newly set: major; lowered or dropped: minor.</li>
  * <li>Any other attribute: major, to be on the safe side.</li>
+ * <li>A line of an extra section ({@link Kind#section(String)}), identified by its section and name: added is minor,
+ * removed is major, and any attribute added, removed or changed is major.</li>
  * </ul>
  * <p>
  * A kind of line or a key that only one of the contracts can carry ({@link Contract#schema()}) is not compared: a
  * baseline read from a plugin descriptor, or embedded by an older pinkypromise, cannot have the newer ones. They are
- * left out and listed once by {@link #notComparable(Contract, Contract)}, not reported as added or removed.
+ * left out and listed once by {@link #notComparable(Contract, Contract)}, not reported as added or removed. So is an
+ * extra section that only one of the contracts has, e.g. one the baseline was released without.
  * </p>
  */
 public final class ContractComparator {
@@ -102,7 +105,8 @@ public final class ContractComparator {
                 changes.add(added(now));
             } else if (now == null) {
                 changes.add(new Change(old.kind(), old.name(), null, ContractFormat.format(old), null, Level.MAJOR,
-                    "removed; builds that use it fail", null));
+                    old.kind().section() ? "removed; users that rely on it break" : "removed; builds that use it fail",
+                    null));
             } else {
                 compareAttributes(old, now, changes);
             }
@@ -121,7 +125,8 @@ public final class ContractComparator {
      *
      * @param baseline the contract of the last release
      * @param current the contract being built
-     * @return e.g. {@code param key example} or {@code type lines}, in contract order; empty when everything compares
+     * @return e.g. {@code param key example}, {@code type lines} or {@code section pattern}, in contract order; empty
+     * when everything compares
      */
     public static List<String> notComparable(Contract baseline, Contract current) {
         Schema one = baseline.schema();
@@ -133,7 +138,8 @@ public final class ContractComparator {
                     entry.attributes().keySet().stream().filter(key -> !one.comparable(other, entry.kind(), key))
                         .forEach(key -> left.add(entry.kind().keyword() + " key " + key));
                 } else {
-                    left.add(entry.kind().keyword() + " lines");
+                    left.add(entry.kind().section() ? "section " + entry.kind().keyword()
+                        : entry.kind().keyword() + " lines");
                 }
             }
         }
@@ -172,7 +178,7 @@ public final class ContractComparator {
 
     private static Change applyIgnores(Change change, List<Ignore> ignores) {
         for (Ignore ignore : ignores) {
-            if (ignore.matches(change.kind().keyword(), change.name(), change.key())) {
+            if (ignore.matches(change.kind(), change.name(), change.key())) {
                 return change.ignore(ignore.getJustification().strip());
             }
         }
@@ -182,7 +188,7 @@ public final class ContractComparator {
     private static Change added(Entry entry) {
         Level level = Level.MINOR;
         String reason = "new " + entry.kind().keyword();
-        if (entry.kind() == Kind.PARAM && "true".equals(entry.get("required")) && entry.get("default") == null
+        if (Kind.PARAM.equals(entry.kind()) && "true".equals(entry.get("required")) && entry.get("default") == null
             && entry.get("expression") == null) {
             level = Level.MAJOR;
             reason = "new required parameter without a default; existing builds do not set it";
@@ -202,7 +208,7 @@ public final class ContractComparator {
             String to = now.get(key);
             String fromValue = withDefault(old.kind(), key, from);
             String toValue = withDefault(old.kind(), key, to);
-            if (old.kind() == Kind.PARAM && ClassReader.VALUES.equals(key) && from != null && to != null) {
+            if (Kind.PARAM.equals(old.kind()) && ClassReader.VALUES.equals(key) && from != null && to != null) {
                 compareConstants(old, from, to, changes);
             } else if (!Objects.equals(fromValue, toValue)) {
                 Rule rule = rule(old.kind(), key, fromValue, toValue);
@@ -244,14 +250,17 @@ public final class ContractComparator {
 
     /** Returns the value of an attribute, or Maven's default when it is not set. */
     private static String withDefault(Kind kind, String key, String value) {
-        return value == null && kind == Kind.GOAL ? DescriptorReader.GOAL_DEFAULTS.get(key) : value;
+        return value == null && Kind.GOAL.equals(kind) ? DescriptorReader.GOAL_DEFAULTS.get(key) : value;
     }
 
     private static Rule rule(Kind kind, String key, String from, String to) {
-        return switch (kind) {
-            case PLUGIN -> pluginRule(key, from, to);
-            case GOAL -> goalRule(key, from, to);
-            case PARAM -> paramRule(key, from, to);
+        if (kind.section()) {
+            return new Rule(Level.MAJOR, "changed; users that rely on it break");
+        }
+        return switch (kind.keyword()) {
+            case "plugin" -> pluginRule(key, from, to);
+            case "goal" -> goalRule(key, from, to);
+            default -> paramRule(key, from, to);
         };
     }
 

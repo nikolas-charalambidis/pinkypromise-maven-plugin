@@ -15,6 +15,7 @@ param check.ignores type=java.util.List required=false
 param check.outputDirectory type=java.io.File required=false property=pinkypromise.outputDirectory default=${project.build.directory}
 param check.policy type=java.lang.String required=false property=pinkypromise.policy
 param check.releaseBranch type=java.lang.String required=false property=pinkypromise.releaseBranch default=release/X.Y.x
+param check.sectionsDirectory type=java.io.File required=false property=pinkypromise.sectionsDirectory default=${project.build.outputDirectory}/META-INF/pinkypromise/extra
 param check.skip type=boolean required=false property=pinkypromise.skip default=false
 param check.targetVersion type=java.lang.String required=false property=pinkypromise.targetVersion
 goal compare requiresProject=false aggregator=false threadSafe=true

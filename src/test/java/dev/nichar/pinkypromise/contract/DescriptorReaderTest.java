@@ -248,4 +248,23 @@ class DescriptorReaderTest {
 
         assertThatThrownBy(() -> DescriptorReader.readJar(jar)).hasMessageContaining("Maven plugin");
     }
+
+    @Test
+    void readsTheExtraSectionsOfAJar(@TempDir Path dir) throws IOException {
+        String xml = "<plugin><artifactId>demo</artifactId><goalPrefix>d</goalPrefix></plugin>";
+        Path jar = dir.resolve("demo-1.0.0.jar");
+        try (OutputStream out = Files.newOutputStream(jar); ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry(DescriptorReader.DESCRIPTOR_PATH));
+            zip.write(xml.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry(Sections.JAR_DIRECTORY + "pattern.txt"));
+            zip.write("pattern JWT risk=80\n".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+
+        Contract contract = DescriptorReader.readAny(jar);
+
+        assertThat(ContractFormat.format(contract)).isEqualTo("plugin demo goalPrefix=d\npattern JWT risk=80\n");
+        assertThat(contract.schema()).isEqualTo(Schema.DESCRIPTOR.with(Kind.section("pattern")));
+    }
 }

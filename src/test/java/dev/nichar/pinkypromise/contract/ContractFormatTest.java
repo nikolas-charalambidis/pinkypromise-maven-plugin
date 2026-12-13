@@ -66,4 +66,36 @@ class ContractFormatTest {
         assertThatThrownBy(() -> ContractFormat.parse("param a.b x=\"open\n")).hasMessageContaining("quote");
         assertThatThrownBy(() -> ContractFormat.parse("thing a\n")).hasMessageContaining("thing");
     }
+
+    @Test
+    void parsesSectionLinesWithQuotedNames() {
+        Kind pattern = Kind.section("pattern");
+
+        List<Entry> entries = ContractFormat.parseSection(pattern,
+            "# comment\npattern \"AWS Access Key\" risk=90\n\npattern JWT\n");
+
+        assertThat(entries).containsExactly(new Entry(pattern, "AWS Access Key", Map.of("risk", "90")),
+            new Entry(pattern, "JWT", Map.of()));
+        assertThat(entries).extracting(Entry::id).containsExactly("pattern/AWS Access Key", "pattern/JWT");
+        assertThat(entries).extracting(ContractFormat::format)
+            .containsExactly("pattern \"AWS Access Key\" risk=90", "pattern JWT");
+    }
+
+    @Test
+    void sectionNamesAreUnique() {
+        Kind pattern = Kind.section("pattern");
+
+        assertThatThrownBy(() -> ContractFormat.parseSection(pattern, "pattern JWT\npattern JWT risk=1\n"))
+            .hasMessage("Line 2: 'JWT' is in the section more than once");
+        assertThatThrownBy(() -> ContractFormat.parseSection(pattern, "goal JWT\n"))
+            .hasMessage("Line 1: expected the section name 'pattern' as the first word, not 'goal'");
+        assertThatThrownBy(() -> ContractFormat.parseSection(pattern, "pattern\n"))
+            .hasMessageContaining("expected '<kind> <name>");
+    }
+
+    @Test
+    void contractFilesHaveNoSectionLines() {
+        assertThatThrownBy(() -> ContractFormat.parse("pattern JWT\n"))
+            .hasMessage("Line 1: Unknown contract entry kind: pattern");
+    }
 }

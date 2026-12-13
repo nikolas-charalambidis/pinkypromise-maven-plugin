@@ -104,7 +104,7 @@ public final class DescriptorReader {
 
     /**
      * Reads the contract of a plugin JAR: the embedded contract written by {@code pinkypromise:embed} when the JAR has
-     * one, otherwise the plugin descriptor.
+     * one, otherwise the plugin descriptor, followed by the extra sections of the JAR ({@link Sections}).
      *
      * @param jar the plugin JAR
      * @return the contract
@@ -112,19 +112,23 @@ public final class DescriptorReader {
      */
     public static Contract readJar(Path jar) throws IOException {
         try (ZipFile zip = new ZipFile(jar.toFile())) {
-            ZipEntry embedded = zip.getEntry(EMBEDDED_PATH);
-            if (embedded != null) {
-                try (InputStream in = zip.getInputStream(embedded)) {
-                    return ContractFormat.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
-                }
+            return Sections.with(readJarContract(zip, jar), Sections.read(zip));
+        }
+    }
+
+    private static Contract readJarContract(ZipFile zip, Path jar) throws IOException {
+        ZipEntry embedded = zip.getEntry(EMBEDDED_PATH);
+        if (embedded != null) {
+            try (InputStream in = zip.getInputStream(embedded)) {
+                return ContractFormat.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
             }
-            ZipEntry entry = zip.getEntry(DESCRIPTOR_PATH);
-            if (entry == null) {
-                throw new IOException("No " + DESCRIPTOR_PATH + " in " + jar + "; is it a Maven plugin?");
-            }
-            try (InputStream in = zip.getInputStream(entry)) {
-                return read(in);
-            }
+        }
+        ZipEntry entry = zip.getEntry(DESCRIPTOR_PATH);
+        if (entry == null) {
+            throw new IOException("No " + DESCRIPTOR_PATH + " in " + jar + "; is it a Maven plugin?");
+        }
+        try (InputStream in = zip.getInputStream(entry)) {
+            return read(in);
         }
     }
 

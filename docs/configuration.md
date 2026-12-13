@@ -51,6 +51,7 @@ mvn process-classes pinkypromise:dump                                           
 | `outputDirectory` | `pinkypromise.outputDirectory` | check, compare | `${project.build.directory}`; `compare`: `target` in the directory Maven runs in | Where `pinkypromise-report.md` and `pinkypromise-report.json` go. |
 | `githubSummary` | `pinkypromise.githubSummary` | check, compare | `true` | Append the Markdown report to `$GITHUB_STEP_SUMMARY` when set. |
 | `githubAnnotations` | `pinkypromise.githubAnnotations` | check | on GitHub Actions | Print GitHub annotations for a violation; see [Reports](#reports). Not set: only when `GITHUB_ACTIONS=true`. |
+| `sectionsDirectory` | `pinkypromise.sectionsDirectory` | check | `${project.build.outputDirectory}/META-INF/pinkypromise/extra` | The [extra sections](contract-file.md#extra-sections) the build writes, one `<section>.txt` per section. A baseline JAR carries them at `META-INF/pinkypromise/extra/`, where the default puts them. |
 | `contractFile` | `pinkypromise.contractFile` | check, dump, verify-dump | `src/main/contract/plugin-contract.txt` | The committed contract. `check` uses it to place annotations at the changed lines. |
 | `oldContract` | `pinkypromise.old` | compare | | The old contract, e.g. of the base branch: a contract file, a `plugin.xml`, or a plugin JAR (its embedded contract when it has one, otherwise its `plugin.xml`). Required. |
 | `newContract` | `pinkypromise.new` | compare | | The new contract, e.g. of a pull request, in the same forms. Required. |
@@ -117,7 +118,7 @@ An accepted change, for example a default changed on purpose. Ignored changes ar
 </configuration>
 ```
 
-- `subject`: `plugin`, a goal or `goal.param`; `*` is a wildcard (e.g. `report.*`).
+- `subject`: `plugin`, a goal or `goal.param`; `*` is a wildcard (e.g. `report.*`). A line of an [extra section](contract-file.md#extra-sections) is `<section> <name>`, e.g. `pattern Generic Secret` or `pattern AWS *`; a goal or parameter subject never matches it.
 - `key`: the attribute (`default`, `type`, `property`, ...); empty for any.
 - `justification`: mandatory.
 
@@ -146,7 +147,7 @@ It counts like a detected change as long as the baseline is older than `since`, 
 
 ## Reports
 
-`check` logs which contract of the baseline it read (`Baseline contract: META-INF/pinkypromise/plugin-contract.txt in ...jar.`), one line per change, and a `Not comparable with ...` line for the keys only one of the contracts can have (see [Embedded contract](contract-file.md#embedded-contract)); it writes `pinkypromise-report.md` and `pinkypromise-report.json` to `outputDirectory`. On GitHub Actions the Markdown report is appended to the job summary.
+`check` logs which contract of the baseline it read (`Baseline contract: META-INF/pinkypromise/plugin-contract.txt in ...jar.`), the [extra sections](contract-file.md#extra-sections) it compares (`Extra sections compared: pattern.`), one line per change, and a `Not comparable with ...` line for the keys only one of the contracts can have (see [Embedded contract](contract-file.md#embedded-contract)); it writes `pinkypromise-report.md` and `pinkypromise-report.json` to `outputDirectory`. On GitHub Actions the Markdown report is appended to the job summary.
 
 `compare` logs and writes the same, with `Old contract: ...` and `New contract: ...` instead of the baseline line; it prints no annotations, as its files are not the committed contract file of a checkout.
 

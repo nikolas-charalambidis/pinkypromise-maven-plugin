@@ -11,10 +11,12 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * One line of the contract: a plugin, a goal or a parameter, with its attributes in a stable order.
+ * One line of the contract: a plugin, a goal, a parameter or a line of an extra section, with its attributes in a
+ * stable order.
  *
  * @param kind the kind of the entry
- * @param name the name: the plugin's artifactId, the goal, or {@code goal.parameter}
+ * @param name the name: the plugin's artifactId, the goal, {@code goal.parameter}, or the first word after the section
+ * name of a section line, e.g. {@code "AWS Access Key"}
  * @param attributes the attributes that are set, in the order they are written
  */
 public record Entry(Kind kind, String name, Map<String, String> attributes) {
@@ -30,12 +32,16 @@ public record Entry(Kind kind, String name, Map<String, String> attributes) {
 
     /**
      * Returns the identity of the entry, used to match it between two contracts. The plugin entry has a fixed
-     * identity, so a renamed artifactId is not reported as a removed and an added plugin.
+     * identity, so a renamed artifactId is not reported as a removed and an added plugin. A section line is identified
+     * by its section and its name, written {@code section/name}, so it never matches a line of a built-in kind.
      *
      * @return the identity
      */
     public String id() {
-        return kind == Kind.PLUGIN ? kind.keyword() : kind.keyword() + " " + name;
+        if (kind.section()) {
+            return kind.keyword() + "/" + name;
+        }
+        return Kind.PLUGIN.equals(kind) ? kind.keyword() : kind.keyword() + " " + name;
     }
 
     /**

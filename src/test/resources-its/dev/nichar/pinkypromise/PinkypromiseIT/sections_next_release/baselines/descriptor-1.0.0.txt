@@ -1,0 +1,4 @@
+# Contract of 1.0.0 as plugin.xml has it, e.g. a release without extra sections.
+plugin sections-maven-plugin goalPrefix=sections requiredJavaVersion=17 requiredMavenVersion=3.6.3
+goal greet phase=validate requiresProject=true aggregator=false threadSafe=true
+param greet.name type=java.lang.String required=false property=greet.name default=World
