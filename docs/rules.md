@@ -28,8 +28,12 @@ The level each difference between the baseline and the current contract needs, f
 | `instantiationStrategy` changed | patch |
 | `requiredJavaVersion` / `requiredMavenVersion` raised or newly set / lowered or dropped | major / minor |
 | Any other attribute | major |
+| [Extra section](contract-file.md#extra-sections) line added | minor |
+| Extra section line removed, or an attribute of it added, removed or changed | major |
 
-A key or kind of line that only one of the two contracts can carry, e.g. one a baseline [embedded](contract-file.md#embedded-contract) by an older pinkypromise or read from `plugin.xml` cannot have, is not compared: it is reported once as not comparable with the baseline, not as added or removed. So enum constants are compared only with a baseline whose embedded contract has them.
+A key or kind of line that only one of the two contracts can carry, e.g. one a baseline [embedded](contract-file.md#embedded-contract) by an older pinkypromise or read from `plugin.xml` cannot have, is not compared: it is reported once as not comparable with the baseline, not as added or removed. So enum constants are compared only with a baseline whose embedded contract has them, and an extra section only with a baseline JAR that has the same section (`section pattern` in the not-comparable list otherwise).
+
+A line of an extra section is identified by its section and its name (the word after the section name), so a renamed line is a removed and an added line.
 
 The needed level of a release is the highest level of its changes that are not ignored, plus its declared [behavior changes](configuration.md#behavior-changes).
 

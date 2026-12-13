@@ -1,0 +1,4 @@
+# 1.1.0: "Generic Secret" removed, "Groq API Key" added.
+pattern "AWS Access Key" risk=90 confidence=95
+pattern "Groq API Key" risk=90 confidence=95
+pattern JWT risk=80 confidence=90

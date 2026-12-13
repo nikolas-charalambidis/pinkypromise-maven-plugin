@@ -6,16 +6,21 @@
 package dev.nichar.pinkypromise.contract;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
  * The committed contract file: one line per entry, {@code <kind> <name> key=value ...}. Values with whitespace or
  * quotes, and empty values, are quoted; a quote inside is escaped with a backslash, other backslashes are literal (so
  * a quoted value cannot end with a backslash). Lines starting with {@code #} and blank lines are comments; comment
- * lines starting with {@code # keys } declare the {@link Schema} of an embedded contract.
+ * lines starting with {@code # keys } declare the {@link Schema} of an embedded contract. A name is quoted the same
+ * way, which only the lines of extra sections need ({@link #parseSection(Kind, String)}).
  *
  * <pre>
  * plugin facepalm-maven-plugin goalPrefix=facepalm requiredJavaVersion=17 requiredMavenVersion=3.6.3
@@ -52,7 +57,7 @@ public final class ContractFormat {
      * @return the line, without a line feed
      */
     public static String format(Entry entry) {
-        StringBuilder line = new StringBuilder(entry.kind().keyword()).append(' ').append(entry.name());
+        StringBuilder line = new StringBuilder(entry.kind().keyword()).append(' ').append(quote(entry.name()));
         entry.attributes().forEach((key, value) -> line.append(' ').append(key).append('=').append(quote(value)));
         return line.toString();
     }
@@ -80,6 +85,39 @@ public final class ContractFormat {
      * @throws IllegalArgumentException when a line is malformed
      */
     public static Contract parse(String text) {
+        List<Entry> entries = parseLines(text, Kind::ofKeyword, entry -> {
+            // Lines of the built-in kinds are not checked for duplicates, as before.
+        });
+        Schema schema = Schema.parse(text);
+        return new Contract(entries, schema != null ? schema : Schema.DESCRIPTOR);
+    }
+
+    /**
+     * Parses the lines of an extra section, {@code <section> <name> key=value...}, e.g.
+     * {@code pattern "AWS Access Key" risk=90}. The first word of every line is the section name; the name, quoted
+     * when it has whitespace, identifies the line, so it is unique in the section.
+     *
+     * @param section the kind of the section
+     * @param text the section file content; comment lines and blank lines are left out
+     * @return the entries, in file order
+     * @throws IllegalArgumentException when a line is malformed, has another first word or repeats a name
+     */
+    public static List<Entry> parseSection(Kind section, String text) {
+        Set<String> names = new HashSet<>();
+        return parseLines(text, keyword -> {
+            if (!section.keyword().equals(keyword)) {
+                throw new IllegalArgumentException("expected the section name '" + section.keyword()
+                    + "' as the first word, not '" + keyword + "'");
+            }
+            return section;
+        }, entry -> {
+            if (!names.add(entry.name())) {
+                throw new IllegalArgumentException("'" + entry.name() + "' is in the section more than once");
+            }
+        });
+    }
+
+    private static List<Entry> parseLines(String text, Function<String, Kind> kinds, Consumer<Entry> check) {
         List<Entry> entries = new ArrayList<>();
         int number = 0;
         for (String line : text.split("\\R")) {
@@ -88,16 +126,17 @@ public final class ContractFormat {
                 continue;
             }
             try {
-                entries.add(parseLine(line));
+                Entry entry = parseLine(line, kinds);
+                check.accept(entry);
+                entries.add(entry);
             } catch (IllegalArgumentException e) {
                 throw new IllegalArgumentException("Line " + number + ": " + e.getMessage(), e);
             }
         }
-        Schema schema = Schema.parse(text);
-        return new Contract(entries, schema != null ? schema : Schema.DESCRIPTOR);
+        return entries;
     }
 
-    private static Entry parseLine(String line) {
+    private static Entry parseLine(String line, Function<String, Kind> kinds) {
         List<String> tokens = tokenize(line);
         if (tokens.size() < 2) {
             throw new IllegalArgumentException("expected '<kind> <name> key=value...': " + line);
@@ -110,7 +149,7 @@ public final class ContractFormat {
             }
             attributes.put(pair.substring(0, eq), unquote(pair.substring(eq + 1)));
         }
-        return new Entry(Kind.ofKeyword(tokens.get(0)), tokens.get(1), attributes);
+        return new Entry(kinds.apply(tokens.get(0)), unquote(tokens.get(1)), attributes);
     }
 
     /** Splits a line at whitespace outside quotes; the tokens keep their quotes. */

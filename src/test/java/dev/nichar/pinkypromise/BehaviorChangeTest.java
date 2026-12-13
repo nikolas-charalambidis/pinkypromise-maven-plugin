@@ -50,9 +50,10 @@ class BehaviorChangeTest {
 
     @ParameterizedTest
     @CsvSource({
-        "plugin, PLUGIN", "scan, GOAL", "scan.skip, PARAM" })
-    void kindFollowsTheSubject(String subject, Kind kind) {
-        assertThat(new BehaviorChange(subject, "1.0.0", "minor", "d").toChange("0.9.0").kind()).isEqualTo(kind);
+        "plugin, plugin", "scan, goal", "scan.skip, param" })
+    void kindFollowsTheSubject(String subject, String keyword) {
+        assertThat(new BehaviorChange(subject, "1.0.0", "minor", "d").toChange("0.9.0").kind())
+            .isEqualTo(Kind.ofKeyword(keyword));
     }
 
     @Test

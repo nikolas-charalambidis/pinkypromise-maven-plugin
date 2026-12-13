@@ -765,4 +765,74 @@ class CheckMojoTest {
 
         assertThat(console()).isEmpty();
     }
+
+    /** A release 1.0.0 JAR with the current descriptor and the extra sections {@code pattern} and {@code cli}. */
+    private Path jarWithSections() throws IOException {
+        Path jar = dir.resolve("demo-maven-plugin-1.0.0.jar");
+        try (OutputStream out = Files.newOutputStream(jar); ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry("META-INF/maven/plugin.xml"));
+            zip.write(MojoHarness.DESCRIPTOR.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("META-INF/pinkypromise/extra/pattern.txt"));
+            zip.write("pattern \"AWS Access Key\" risk=90\npattern JWT risk=80\n".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("META-INF/pinkypromise/extra/cli.txt"));
+            zip.write("cli --threads\n".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        return jar;
+    }
+
+    @Test
+    void comparesTheExtraSectionsWithTheBaselineJar() throws Exception {
+        Path sections = Files.createDirectories(dir.resolve("classes/META-INF/pinkypromise/extra"));
+        Files.writeString(sections.resolve("pattern.txt"), "pattern JWT risk=80\npattern \"Groq API Key\"\n");
+        Files.writeString(sections.resolve("report-field.txt"), "report-field finalSeverity\n");
+        set(mojo, "sectionsDirectory", sections.toFile());
+        baselineJar = jarWithSections();
+        set(mojo, "baselineVersion", "1.0.0");
+        set(mojo, "targetVersion", "1.1.0");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoFailureException.class);
+
+        assertThat(harness.lines("info")).contains("Extra sections compared: pattern.",
+            "Plugin contract compared with 1.0.0: 2 change(s).",
+            "[minor] pattern Groq API Key: added (new pattern)",
+            "Not comparable with 1.0.0, as only one of the contracts can have them: section report-field, "
+                + "section cli.");
+        assertThat(harness.lines("error")).contains(
+            "[major] pattern AWS Access Key: removed (removed; users that rely on it break)", MAJOR_VERDICT);
+        assertThat(harness.lines("warn")).contains("Extra section cli of the baseline is not in " + sections
+            + ", so it is not compared. Did the build skip the step that writes it (e.g. -DskipTests)?");
+        assertThat(report("json")).contains("\"kind\": \"pattern\", \"name\": \"AWS Access Key\", \"key\": null, "
+            + "\"old\": \"pattern \\\"AWS Access Key\\\" risk=90\", \"new\": null, \"level\": \"major\"");
+        assertThat(report("md")).contains("| major | `pattern AWS Access Key: removed` |");
+    }
+
+    @Test
+    void withoutSectionsDirectoryNoSectionIsCompared() throws Exception {
+        set(mojo, "sectionsDirectory", dir.resolve("missing").toFile());
+        baselineJar = jarWithSections();
+        set(mojo, "baselineVersion", "1.0.0");
+        set(mojo, "targetVersion", "1.1.0");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains("Plugin contract compared with 1.0.0: 0 change(s).")
+            .noneMatch(line -> line.startsWith("Extra sections compared"));
+        assertThat(harness.lines("warn")).anyMatch(line -> line.startsWith("Extra section cli of the baseline"))
+            .anyMatch(line -> line.startsWith("Extra section pattern of the baseline"));
+    }
+
+    @Test
+    void invalidSectionIsAnError() throws IOException {
+        Path sections = Files.createDirectories(dir.resolve("extra"));
+        Files.writeString(sections.resolve("pattern.txt"), "cli --threads\n");
+        set(mojo, "sectionsDirectory", sections.toFile());
+        localBaseline(COMPATIBLE, "minor");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessageStartingWith("Cannot read the extra sections in " + sections + ": Invalid section pattern.txt: "
+                + "Line 1: expected the section name 'pattern'");
+    }
 }

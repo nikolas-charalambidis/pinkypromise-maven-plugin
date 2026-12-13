@@ -50,7 +50,7 @@ public final class ClassReader {
         List<Entry> entries = new ArrayList<>(contract.entries().size());
         for (Entry entry : contract.entries()) {
             String type = entry.get("type");
-            if (entry.kind() != Kind.PARAM || !loadable(type)) {
+            if (!Kind.PARAM.equals(entry.kind()) || !loadable(type)) {
                 entries.add(entry);
                 continue;
             }

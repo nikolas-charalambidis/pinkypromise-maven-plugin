@@ -10,6 +10,8 @@ import dev.nichar.pinkypromise.compare.ContractComparator;
 import dev.nichar.pinkypromise.compare.Level;
 import dev.nichar.pinkypromise.compare.Versions;
 import dev.nichar.pinkypromise.contract.Contract;
+import dev.nichar.pinkypromise.contract.Kind;
+import dev.nichar.pinkypromise.contract.Sections;
 import dev.nichar.pinkypromise.policy.GitHubPolicy;
 import dev.nichar.pinkypromise.report.Report;
 import java.io.File;
@@ -129,6 +131,15 @@ public class CheckMojo extends AbstractContractFileMojo {
     @Parameter(property = "pinkypromise.releaseBranch", defaultValue = GitHubPolicy.DEFAULT_RELEASE_BRANCH)
     private String releaseBranch = GitHubPolicy.DEFAULT_RELEASE_BRANCH;
 
+    /**
+     * The extra contract sections of the build: one {@code <section>.txt} per section, written by the build (e.g. a
+     * test) in the contract file format, {@code <section> <name> key=value...}. Each section is compared with the
+     * same section of the baseline JAR, which carries them at {@code META-INF/pinkypromise/extra/}; the default puts
+     * them there. A section that only one of the two has is not compared.
+     */
+    @Parameter(property = "pinkypromise.sectionsDirectory", defaultValue = "${project.build.outputDirectory}/META-INF/pinkypromise/extra")
+    private File sectionsDirectory;
+
     /** Accepted changes, each with a mandatory justification. They are reported but do not count. */
     @Parameter
     private List<Ignore> ignores = new ArrayList<>();
@@ -205,7 +216,8 @@ public class CheckMojo extends AbstractContractFileMojo {
         }
         Level allowed = allowed(version);
         Contract old = baselineContract(version);
-        Contract current = currentContract(classpathElements);
+        Contract current = withSections(currentContract(classpathElements));
+        logSections(old, current);
         List<Change> changes = new ArrayList<>(ContractComparator.compare(old, current, ignores));
         warnUnusedIgnores(changes);
         changes.addAll(declaredChanges(old, current, version));
@@ -366,13 +378,49 @@ public class CheckMojo extends AbstractContractFileMojo {
         return ContractFiles.read(getLog(), "Baseline", file);
     }
 
+    /** Returns the current contract with the extra sections the build wrote to {@code sectionsDirectory}. */
+    private Contract withSections(Contract contract) throws MojoExecutionException {
+        if (sectionsDirectory == null) {
+            return contract;
+        }
+        try {
+            return Sections.with(contract, Sections.read(sectionsDirectory.toPath()));
+        } catch (IOException e) {
+            throw new MojoExecutionException("Cannot read the extra sections in " + sectionsDirectory + ": "
+                + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Logs the extra sections that are compared, and warns about the sections of the baseline that the build did not
+     * write, e.g. because the test that writes them was skipped.
+     */
+    private void logSections(Contract old, Contract current) {
+        List<String> compared = new ArrayList<>();
+        for (Kind kind : old.schema().keys().keySet()) {
+            if (!kind.section()) {
+                continue;
+            }
+            if (current.schema().has(kind)) {
+                compared.add(kind.keyword());
+            } else {
+                getLog().warn("Extra section " + kind.keyword() + " of the baseline is not in " + sectionsDirectory
+                    + ", so it is not compared. Did the build skip the step that writes it (e.g. -DskipTests)?");
+            }
+        }
+        if (!compared.isEmpty()) {
+            getLog().info("Extra sections compared: " + String.join(", ", compared) + ".");
+        }
+    }
+
     /**
      * Returns the declared behavior changes that the baseline does not have yet. The descriptor cannot show them.
      */
     private List<Change> declaredChanges(Contract old, Contract current, String version) {
         Set<String> names = new HashSet<>(List.of("plugin"));
         for (Contract contract : List.of(old, current)) {
-            contract.entries().forEach(entry -> names.add(entry.name()));
+            contract.entries().stream().filter(entry -> !entry.kind().section())
+                .forEach(entry -> names.add(entry.name()));
         }
         List<Change> declared = new ArrayList<>();
         for (BehaviorChange behaviorChange : behaviorChanges) {
@@ -396,7 +444,7 @@ public class CheckMojo extends AbstractContractFileMojo {
     private void warnUnusedIgnores(List<Change> changes) {
         for (Ignore ignore : ignores) {
             boolean used = changes.stream()
-                .anyMatch(change -> ignore.matches(change.kind().keyword(), change.name(), change.key()));
+                .anyMatch(change -> ignore.matches(change.kind(), change.name(), change.key()));
             if (!used) {
                 getLog().warn("Unused <ignore> " + ignore.getSubject()
                     + (isBlank(ignore.getKey()) ? "" : " key " + ignore.getKey())

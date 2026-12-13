@@ -6,13 +6,18 @@
 package dev.nichar.pinkypromise.compare;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.groups.Tuple.tuple;
 
 import dev.nichar.pinkypromise.Ignore;
 import dev.nichar.pinkypromise.contract.ClassReader;
 import dev.nichar.pinkypromise.contract.Contract;
 import dev.nichar.pinkypromise.contract.ContractFormat;
+import dev.nichar.pinkypromise.contract.Entry;
+import dev.nichar.pinkypromise.contract.Kind;
 import dev.nichar.pinkypromise.contract.Schema;
+import dev.nichar.pinkypromise.contract.Sections;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -341,5 +346,105 @@ class ContractComparatorTest {
         assertThat(ContractComparator.compare(baseline, current, List.of())).extracting(Change::describe)
             .containsExactly("param run.skip: default changed from false to true");
         assertThat(ContractComparator.notComparable(baseline, current)).isEmpty();
+    }
+
+    /** The kind of the extra section {@code pattern}. */
+    private static final Kind PATTERN = Kind.section("pattern");
+
+    /** {@link #BASE} with the extra section {@code pattern}, whose lines are given in the contract file format. */
+    private static Contract withPatterns(String lines) {
+        return Sections.with(ContractFormat.parse(BASE), Map.of(PATTERN, ContractFormat.parseSection(PATTERN, lines)));
+    }
+
+    private static final String PATTERNS = """
+                                           pattern "AWS Access Key" risk=90 confidence=95
+                                           pattern JWT risk=80
+                                           """;
+
+    @Test
+    void sectionLineAddedIsMinor() {
+        List<Change> changes = ContractComparator.compare(withPatterns(PATTERNS),
+            withPatterns(PATTERNS + "pattern \"Groq API Key\" risk=90\n"), List.of());
+
+        assertThat(changes).extracting(Change::describe, Change::level, Change::reason)
+            .containsExactly(tuple("pattern Groq API Key: added", Level.MINOR,
+                "new pattern"));
+        assertThat(changes.get(0).newValue()).isEqualTo("pattern \"Groq API Key\" risk=90");
+    }
+
+    @Test
+    void sectionLineRemovedIsMajor() {
+        List<Change> changes = ContractComparator.compare(withPatterns(PATTERNS),
+            withPatterns("pattern JWT risk=80\n"), List.of());
+
+        assertThat(changes).extracting(Change::describe, Change::level, Change::reason)
+            .containsExactly(tuple("pattern AWS Access Key: removed", Level.MAJOR,
+                "removed; users that rely on it break"));
+        assertThat(changes.get(0).oldValue()).isEqualTo("pattern \"AWS Access Key\" risk=90 confidence=95");
+    }
+
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource(delimiter = '|', value = {
+        "pattern JWT risk=80|pattern JWT risk=70|pattern JWT: risk changed from 80 to 70",
+        "pattern JWT risk=80|pattern JWT risk=80 confidence=50|pattern JWT: confidence=50 added",
+        "pattern JWT risk=80|pattern JWT|pattern JWT: risk=80 removed" })
+    void sectionLineChangedIsMajor(String before, String after, String description) {
+        List<Change> changes = ContractComparator.compare(withPatterns(before), withPatterns(after), List.of());
+
+        assertThat(changes).extracting(Change::describe).containsExactly(description);
+        assertThat(changes.get(0).level()).isEqualTo(Level.MAJOR);
+        assertThat(changes.get(0).reason()).isEqualTo("changed; users that rely on it break");
+    }
+
+    /** A renamed line is a removed and an added line: the name identifies it. */
+    @Test
+    void sectionLineRenamedIsRemovedAndAdded() {
+        List<Change> changes = ContractComparator.compare(withPatterns("pattern JWT risk=80\n"),
+            withPatterns("pattern \"JSON Web Token\" risk=80\n"), List.of());
+
+        assertThat(changes).extracting(Change::describe)
+            .containsExactly("pattern JWT: removed", "pattern JSON Web Token: added");
+        assertThat(ContractComparator.level(changes)).isEqualTo(Level.MAJOR);
+    }
+
+    @Test
+    void sectionLineNamedLikeAGoalIsNotTheGoal() {
+        Contract baseline = withPatterns("pattern run\n");
+
+        assertThat(ContractComparator.compare(baseline, withPatterns("pattern run\n"), List.of())).isEmpty();
+        assertThat(baseline.byId()).containsKeys("goal run", "pattern/run");
+    }
+
+    @Test
+    void ignoreAcceptsASectionChange() {
+        List<Change> changes = ContractComparator.compare(withPatterns(PATTERNS), withPatterns(""),
+            List.of(new Ignore("pattern AWS *", null, "Replaced by the AWS pattern family (#42).")));
+
+        assertThat(changes).extracting(Change::describe, Change::ignored).containsExactly(
+            tuple("pattern AWS Access Key: removed", true),
+            tuple("pattern JWT: removed", false));
+    }
+
+    /** A baseline without the section, e.g. released before the build wrote it, compares none of its lines. */
+    @Test
+    void sectionTheBaselineDoesNotHaveIsNotCompared() {
+        Contract baseline = ContractFormat.parse(BASE);
+        Contract current = withPatterns(PATTERNS);
+
+        assertThat(ContractComparator.compare(baseline, current, List.of())).isEmpty();
+        assertThat(ContractComparator.notComparable(baseline, current)).containsExactly("section pattern");
+        assertThat(ContractComparator.compare(current, baseline, List.of())).isEmpty();
+        assertThat(ContractComparator.notComparable(current, baseline)).containsExactly("section pattern");
+    }
+
+    @Test
+    void emptySectionOnBothSidesCompares() {
+        Contract empty = withPatterns("");
+
+        assertThat(ContractComparator.compare(empty, withPatterns("pattern JWT\n"), List.of()))
+            .extracting(Change::level).containsExactly(Level.MINOR);
+        assertThat(ContractComparator.notComparable(empty, withPatterns("pattern JWT\n"))).isEmpty();
+        assertThat(Sections.with(ContractFormat.parse(BASE), Map.of(PATTERN, List.<Entry>of())).entries())
+            .hasSize(3);
     }
 }

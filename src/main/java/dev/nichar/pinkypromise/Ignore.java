@@ -5,6 +5,7 @@
 
 package dev.nichar.pinkypromise;
 
+import dev.nichar.pinkypromise.contract.Kind;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
@@ -23,8 +24,9 @@ import java.util.regex.Pattern;
 public class Ignore {
 
     /**
-     * The changed entry: {@code plugin}, a goal ({@code scan}) or a parameter ({@code scan.threads}). {@code *}
-     * matches any run of characters, e.g. {@code report.*}.
+     * The changed entry: {@code plugin}, a goal ({@code scan}), a parameter ({@code scan.threads}), or a line of an
+     * extra section as {@code <section> <name>} ({@code pattern AWS Access Key}). {@code *} matches any run of
+     * characters, e.g. {@code report.*} or {@code pattern AWS *}.
      */
     private String subject;
 
@@ -99,14 +101,15 @@ public class Ignore {
     /**
      * Tells whether this ignore accepts a change.
      *
-     * @param kind the keyword of the changed entry's kind, e.g. {@code param}
+     * @param kind the kind of the changed entry, e.g. {@link Kind#PARAM}
      * @param name the name of the changed entry, e.g. {@code scan.threads}
      * @param changedKey the changed attribute, or {@code null} for an added or removed entry
      * @return {@code true} when it matches
      */
-    public boolean matches(String kind, String name, String changedKey) {
-        boolean subjectMatches = glob(subject).matcher(name).matches()
-            || "plugin".equals(kind) && "plugin".equals(subject.strip());
+    public boolean matches(Kind kind, String name, String changedKey) {
+        boolean subjectMatches = kind.section()
+            ? glob(subject).matcher(kind.keyword() + " " + name).matches()
+            : glob(subject).matcher(name).matches() || Kind.PLUGIN.equals(kind) && "plugin".equals(subject.strip());
         boolean anyKey = key == null || key.isBlank() || "*".equals(key.strip());
         return subjectMatches && (anyKey || key.strip().equals(changedKey));
     }

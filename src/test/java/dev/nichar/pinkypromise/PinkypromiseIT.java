@@ -42,7 +42,9 @@ import org.junit.jupiter.api.TestMethodOrder;
  * remote repository is resolved. Running a {@code resolved_*} test alone fails. Likewise,
  * {@link #embedded_release_is_installed} installs version 1.0.0 of the {@code embedded_next_release} plugin with its
  * contract embedded, for {@link #embedded_baseline_is_compared}, and {@link #enum_release_is_installed} version 1.0.0
- * of the {@code enum_next_release} plugin, for {@link #enum_constants_are_compared}.
+ * of the {@code enum_next_release} plugin, for {@link #enum_constants_are_compared}, and
+ * {@link #sections_release_is_installed} version 1.0.0 of the {@code sections_next_release} plugin, for
+ * {@link #extra_sections_are_compared}.
  * <p>
  * Most tests build the shared {@code greeter} fixture with different {@code -D} properties and profiles: version
  * 1.1.0 of a plugin, with local baseline contracts of 1.0.0 in {@code baselines/}.
@@ -70,6 +72,12 @@ class PinkypromiseIT {
      * parameter.
      */
     private static final String ENUM_NEXT_RELEASE = "dev/nichar/pinkypromise/PinkypromiseIT/enum_next_release";
+
+    /**
+     * Release 1.1.0 of the plugin {@code sections_release_is_installed} installs as 1.0.0, with a line of its extra
+     * section {@code pattern} removed and one added.
+     */
+    private static final String SECTIONS_NEXT_RELEASE = "dev/nichar/pinkypromise/PinkypromiseIT/sections_next_release";
 
     /** The parameter line of {@code scan.scoringStrategy} without its constants. */
     private static final String SCORING_STRATEGY = "param scan.scoringStrategy type=dev.nichar.it.ScoringStrategy "
@@ -558,6 +566,66 @@ class PinkypromiseIT {
                     + "values.",
                 "Needs: none (allowed: minor).")
             .noneMatch(line -> line.contains("values="));
+    }
+
+    /**
+     * Installs release 1.0.0 of a plugin with the extra section {@code pattern} in its JAR, for
+     * {@link #extra_sections_are_compared}.
+     */
+    @MavenTest
+    @Order(14)
+    @MavenGoal("install")
+    void sections_release_is_installed(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isSuccessful();
+
+        final var jar = result.getMavenProjectResult().getTargetCacheDirectory()
+            .resolve("dev/nichar/it/sections-maven-plugin/1.0.0/sections-maven-plugin-1.0.0.jar");
+        try (var zip = new ZipFile(jar.toFile())) {
+            Assertions.assertThat(zip.getEntry("META-INF/pinkypromise/extra/pattern.txt")).isNotNull();
+        }
+    }
+
+    /**
+     * Release 1.1.0 compared with the extra section {@code pattern} in the 1.0.0 JAR: the removed line is major, the
+     * added one minor.
+     */
+    @MavenTest
+    @Order(15)
+    @MavenProjectSources(sources = SECTIONS_NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "1.0.0")
+    void extra_sections_are_compared(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isFailure();
+
+        assertThat(result).out().error()
+            .contains("[major] pattern Generic Secret: removed (removed; users that rely on it break)", MAJOR_VERDICT);
+        assertThat(result).out().info()
+            .contains("Extra sections compared: pattern.", "Plugin contract compared with 1.0.0: 2 change(s).",
+                "[minor] pattern Groq API Key: added (new pattern)")
+            .noneMatch(line -> line.startsWith("Not comparable"));
+        assertThat(result).out().warn().noneMatch(line -> line.startsWith("Extra section "));
+        Assertions.assertThat(Files.readString(project(result).resolve("target/pinkypromise-report.json")))
+            .contains("\"kind\": \"pattern\", \"name\": \"Generic Secret\", \"key\": null");
+    }
+
+    /**
+     * A baseline without extra sections, as a release built before its build wrote them: the section is not compared,
+     * it is listed once as not comparable.
+     */
+    @MavenTest
+    @MavenProjectSources(sources = SECTIONS_NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baseline", content = "baselines/descriptor-1.0.0.txt")
+    @SystemProperty(value = "pinkypromise.allowedLevel", content = "minor")
+    void extra_sections_need_a_baseline_with_them(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .contains("Plugin contract compared with descriptor-1.0.0.txt: 0 change(s).",
+                "Not comparable with descriptor-1.0.0.txt, as only one of the contracts can have them: section "
+                    + "pattern.",
+                "Needs: none (allowed: minor).")
+            .noneMatch(line -> line.startsWith("Extra sections compared"));
     }
 
     /**

@@ -69,4 +69,17 @@ class SchemaTest {
         // Neither declares it: compared, so an unknown key is still reported.
         assertThat(older.comparable(newer, Kind.PARAM, "unknown")).isTrue();
     }
+
+    @Test
+    void sectionsAreKindsWithoutDeclaredKeys() {
+        Kind pattern = Kind.section("pattern");
+        Schema schema = Schema.DESCRIPTOR.with(pattern);
+
+        assertThat(schema.with(pattern)).isSameAs(schema);
+        assertThat(schema.keys().keySet()).containsExactly(Kind.PLUGIN, Kind.GOAL, Kind.PARAM, pattern);
+        assertThat(schema.has(pattern)).isTrue();
+        assertThat(schema.comparable(Schema.DESCRIPTOR, pattern)).isFalse();
+        assertThat(schema.comparable(Schema.DESCRIPTOR.with(pattern), pattern, "risk")).isTrue();
+        assertThat(Schema.DESCRIPTOR.format()).doesNotContain("pattern");
+    }
 }

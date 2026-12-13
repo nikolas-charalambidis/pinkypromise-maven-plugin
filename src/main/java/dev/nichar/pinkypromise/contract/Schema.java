@@ -6,11 +6,11 @@
 package dev.nichar.pinkypromise.contract;
 
 import java.util.Collections;
-import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * The kinds of lines and the attribute keys a contract can carry. A key or kind a contract cannot carry says nothing
@@ -50,7 +50,7 @@ public record Schema(Map<Kind, Set<String>> keys) {
      * Creates a schema with an unmodifiable copy of the keys, which keeps their order.
      */
     public Schema {
-        Map<Kind, Set<String>> copy = new EnumMap<>(Kind.class);
+        Map<Kind, Set<String>> copy = new TreeMap<>();
         keys.forEach((kind, set) -> copy.put(kind, Collections.unmodifiableSet(new LinkedHashSet<>(set))));
         keys = Collections.unmodifiableMap(copy);
     }
@@ -109,11 +109,26 @@ public record Schema(Map<Kind, Set<String>> keys) {
      * @return the extended schema
      */
     public Schema with(Kind kind, String key) {
-        Map<Kind, Set<String>> copy = new EnumMap<>(Kind.class);
-        copy.putAll(keys);
+        Map<Kind, Set<String>> copy = new TreeMap<>(keys);
         Set<String> set = new LinkedHashSet<>(copy.getOrDefault(kind, Set.of()));
         set.add(key);
         copy.put(kind, set);
+        return new Schema(copy);
+    }
+
+    /**
+     * Returns this schema with one more kind of line, whose keys are not declared, so all of them compare. An extra
+     * section ({@link Kind#section(String)}) is such a kind.
+     *
+     * @param kind the kind
+     * @return the extended schema, or this schema when it has the kind already
+     */
+    public Schema with(Kind kind) {
+        if (has(kind)) {
+            return this;
+        }
+        Map<Kind, Set<String>> copy = new TreeMap<>(keys);
+        copy.put(kind, Set.of());
         return new Schema(copy);
     }
 
@@ -140,7 +155,7 @@ public record Schema(Map<Kind, Set<String>> keys) {
      * {@code pinkypromise:dump}
      */
     public static Schema parse(String text) {
-        Map<Kind, Set<String>> keys = new EnumMap<>(Kind.class);
+        Map<Kind, Set<String>> keys = new TreeMap<>();
         boolean declared = false;
         for (String line : text.split("\\R")) {
             if (!line.startsWith(PREFIX)) {
@@ -165,14 +180,12 @@ public record Schema(Map<Kind, Set<String>> keys) {
         return declared ? new Schema(keys) : null;
     }
 
-    /** Returns the kind of a keyword, or {@code null} for a kind this pinkypromise does not know. */
+    /**
+     * Returns the built-in kind of a keyword, or {@code null} for a kind this pinkypromise does not know. Extra
+     * sections are never declared in a schema comment line.
+     */
     private static Kind kind(String keyword) {
-        for (Kind kind : Kind.values()) {
-            if (kind.keyword().equals(keyword)) {
-                return kind;
-            }
-        }
-        return null;
+        return Kind.isBuiltIn(keyword) ? Kind.ofKeyword(keyword) : null;
     }
 
     private static Set<String> ordered(String... keys) {

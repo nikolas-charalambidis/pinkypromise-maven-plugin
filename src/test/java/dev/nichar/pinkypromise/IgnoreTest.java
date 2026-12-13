@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.nichar.pinkypromise.contract.Kind;
 import org.junit.jupiter.api.Test;
 
 class IgnoreTest {
@@ -17,36 +18,36 @@ class IgnoreTest {
     void matchesSubjectAndKey() {
         Ignore ignore = new Ignore("scan.threads", "default", "why");
 
-        assertThat(ignore.matches("param", "scan.threads", "default")).isTrue();
-        assertThat(ignore.matches("param", "scan.threads", "type")).isFalse();
-        assertThat(ignore.matches("param", "scan.threads", null)).isFalse();
-        assertThat(ignore.matches("param", "scan.thread", "default")).isFalse();
+        assertThat(ignore.matches(Kind.PARAM, "scan.threads", "default")).isTrue();
+        assertThat(ignore.matches(Kind.PARAM, "scan.threads", "type")).isFalse();
+        assertThat(ignore.matches(Kind.PARAM, "scan.threads", null)).isFalse();
+        assertThat(ignore.matches(Kind.PARAM, "scan.thread", "default")).isFalse();
     }
 
     @Test
     void emptyOrStarKeyMatchesAnyChange() {
-        assertThat(new Ignore("scan.threads", null, "why").matches("param", "scan.threads", null)).isTrue();
-        assertThat(new Ignore("scan.threads", " ", "why").matches("param", "scan.threads", "type")).isTrue();
-        assertThat(new Ignore("scan.threads", "*", "why").matches("param", "scan.threads", "type")).isTrue();
+        assertThat(new Ignore("scan.threads", null, "why").matches(Kind.PARAM, "scan.threads", null)).isTrue();
+        assertThat(new Ignore("scan.threads", " ", "why").matches(Kind.PARAM, "scan.threads", "type")).isTrue();
+        assertThat(new Ignore("scan.threads", "*", "why").matches(Kind.PARAM, "scan.threads", "type")).isTrue();
     }
 
     @Test
     void subjectIsAGlob() {
         Ignore ignore = new Ignore("report.*", null, "Inherited from maven-reporting-impl.");
 
-        assertThat(ignore.matches("param", "report.locale", "default")).isTrue();
-        assertThat(ignore.matches("goal", "report", "phase")).isFalse();
-        assertThat(ignore.matches("param", "reportX.locale", "default")).isFalse();
-        assertThat(new Ignore("a.b+c", null, "why").matches("param", "a.b+c", null)).isTrue();
-        assertThat(new Ignore("a.b+c", null, "why").matches("param", "aXb+c", null)).isFalse();
+        assertThat(ignore.matches(Kind.PARAM, "report.locale", "default")).isTrue();
+        assertThat(ignore.matches(Kind.GOAL, "report", "phase")).isFalse();
+        assertThat(ignore.matches(Kind.PARAM, "reportX.locale", "default")).isFalse();
+        assertThat(new Ignore("a.b+c", null, "why").matches(Kind.PARAM, "a.b+c", null)).isTrue();
+        assertThat(new Ignore("a.b+c", null, "why").matches(Kind.PARAM, "aXb+c", null)).isFalse();
     }
 
     @Test
     void pluginSubjectMatchesThePluginEntry() {
         Ignore ignore = new Ignore("plugin", "requiredJavaVersion", "why");
 
-        assertThat(ignore.matches("plugin", "any-maven-plugin", "requiredJavaVersion")).isTrue();
-        assertThat(ignore.matches("goal", "plugin", "requiredJavaVersion")).isTrue();
+        assertThat(ignore.matches(Kind.PLUGIN, "any-maven-plugin", "requiredJavaVersion")).isTrue();
+        assertThat(ignore.matches(Kind.GOAL, "plugin", "requiredJavaVersion")).isTrue();
     }
 
     @Test
@@ -65,5 +66,19 @@ class IgnoreTest {
             .isNotEqualTo(new Ignore("a", null, "c"));
         assertThat(ignore).hasToString("a#b: c");
         assertThat(new Ignore()).isNotNull();
+    }
+
+    @Test
+    void sectionSubjectIsTheSectionAndTheName() {
+        Kind pattern = Kind.section("pattern");
+        Ignore ignore = new Ignore("pattern AWS *", null, "why");
+
+        assertThat(ignore.matches(pattern, "AWS Access Key", null)).isTrue();
+        assertThat(ignore.matches(pattern, "AWS Secret Key", "risk")).isTrue();
+        assertThat(ignore.matches(pattern, "JWT", null)).isFalse();
+        assertThat(ignore.matches(Kind.section("cli"), "AWS Access Key", null)).isFalse();
+        assertThat(new Ignore("AWS Access Key", null, "why").matches(pattern, "AWS Access Key", null)).isFalse();
+        assertThat(new Ignore("plugin", null, "why").matches(Kind.section("plugin-id"), "plugin", null)).isFalse();
+        assertThat(new Ignore("*", null, "why").matches(pattern, "JWT", null)).isTrue();
     }
 }

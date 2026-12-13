@@ -1,0 +1,4 @@
+# The pattern names of the plugin, the rule ids in its reports. A real build writes this file from a test.
+pattern "AWS Access Key" risk=90 confidence=95
+pattern "Generic Secret" risk=60 confidence=40
+pattern JWT risk=80 confidence=90

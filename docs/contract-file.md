@@ -34,7 +34,7 @@ param scan.scoringStrategy type=dev.nichar.facepalm.engine.ScoringStrategy requi
 ...
 ```
 
-Apart from comments and the keys that need the plugin's classes ([enum constants](#enum-constants)), it equals the committed contract file. The `# keys <kind>:` comment lines declare which kinds of lines and which keys the contract can carry. A contract without them (a `plugin.xml`, or a file written by `dump`) carries the keys listed above. Contract parts that only pinkypromise can know are new keys (such as `values`) or new kinds of lines.
+Apart from comments and the keys that need the plugin's classes ([enum constants](#enum-constants)), it equals the committed contract file. The `# keys <kind>:` comment lines declare which kinds of lines and which keys the contract can carry. A contract without them (a `plugin.xml`, or a file written by `dump`) carries the keys listed above. Contract parts that only pinkypromise can know are new keys (such as `values`) or new kinds of lines. Parts only the plugin's own build knows are [extra sections](#extra-sections).
 
 ### Enum constants
 
@@ -55,6 +55,47 @@ A key or kind of line that only one of the two contracts can carry is not compar
 ```
 
 The Markdown report repeats the line, and the JSON report lists them in `notComparable`. A key that neither contract declares (e.g. a hand-written one) is still compared, and is major.
+
+## Extra sections
+
+Part of a plugin's contract is not in `plugin.xml`: the rule ids in its reports, the fields of an output file, the options of a CLI. The build can write such a part as an extra section: a file `<section>.txt` in `${project.build.outputDirectory}/META-INF/pinkypromise/extra/` (the `sectionsDirectory` of `check`), so it is packaged into the JAR next to the embedded contract. `check` compares each section with the same section in the baseline JAR.
+
+```
+# Pattern names of facepalm-maven-plugin, the rule ids in its reports. Written by ContractSectionsTest.
+pattern "AWS Access Key"
+pattern "AWS Secret Key"
+pattern JWT
+```
+
+- The file name is the section name: lower-case letters and digits, starting with a letter, with single hyphens between them (`pattern`, `report-field`, `cli-option`). `plugin`, `goal` and `param` are taken. Only `.txt` files directly in the directory are sections; other files and subdirectories are left out.
+- Every line is `<section> <name> key=value...` in the contract file format: the first word is the section name, then the name of the line, then optional attributes. A name or value with whitespace or quotes is quoted (`"AWS Access Key"`), a quote inside escaped with a backslash. Lines starting with `#` and blank lines are comments; the order of lines does not matter.
+- The name identifies the line and is unique in its section. So a line whose attributes differ is changed, and a line with another name is a removed and an added line.
+- Rules: a line added is minor; a line removed, or an attribute added, removed or changed, is major (see [Rules](rules.md)). Put into a section only what users depend on: a pattern's name that suppressions and SARIF consumers use, not its risk score that is tuned in every release.
+- An `<ignore>` matches a section line by `<section> <name>`, e.g. `<subject>pattern AWS *</subject>`; see [Ignores](configuration.md#ignores).
+- A section that only one of the two has is not compared: a baseline released before the build wrote it, a `plugin.xml` or contract file baseline, or a section the build stopped writing. It is listed once as not comparable (`section pattern`), not as added or removed. A section of the baseline that the build did not write also warns, since the step that writes it may have been skipped (`-DskipTests`): `Extra section pattern of the baseline is not in ..., so it is not compared.`
+- Reports show section lines like the others: `[major] pattern Generic Secret: removed (removed; users that rely on it break)`. In the JSON report, `kind` is the section name and `name` the line's name.
+- With another `sectionsDirectory`, make sure the files still end up at `META-INF/pinkypromise/extra/` in the JAR, where `check` looks in the baseline.
+
+A test is the natural writer: it runs after `process-classes` and before `package`, so the files go into the JAR, and it sees the plugin's classes. For facepalm's pattern names:
+
+```java
+class ContractSectionsTest {
+
+    @Test
+    void writesThePatternNames() throws IOException {
+        Path dir = Files.createDirectories(Path.of("target/classes/META-INF/pinkypromise/extra"));
+        String lines = SecretPatternRegistry.DEFAULT_PATTERNS.stream()
+            .map(pattern -> "pattern \"" + pattern.getName().replace("\"", "\\\"") + "\"\n")
+            .sorted()
+            .collect(Collectors.joining());
+        Files.writeString(dir.resolve("pattern.txt"), lines);
+    }
+}
+```
+
+Quoting every name is fine: `"JWT"` and `JWT` are the same name. The same way, facepalm could write `report-field.txt` with the fields of `facepalm-findings.json` (`report-field finalSeverity`, `report-field adjustments`, ...) from its JSON writer's model, and `cli-option.txt` with its CLI options and the parameter each maps to (`cli-option --threads parameter=threads`), so a renamed option is major, as a renamed `-D` property is.
+
+`dump` and `verify-dump` do not cover sections. `dump` runs at `process-classes`, before the tests that write them, and its file must stay in facepalm's format (see [Format compatibility](#format-compatibility)). The sections are generated from code that is reviewed anyway, and `check` compares them with the release, which is what the level depends on. A build that wants them in a reviewed diff can let its test compare the file with a committed copy.
 
 ## Format compatibility
 
