@@ -94,6 +94,49 @@ class ContractComparatorTest {
         "goal run requiresProject=true|goal run requiresProject=false|MINOR",
         "goal run threadSafe=true|goal run threadSafe=false|MINOR",
         "goal run|goal run deprecated=true|MINOR",
+        // Dependency resolution and collection scopes: wider or newly required is major, narrower minor.
+        "goal run|goal run requiresDependencyResolution=compile|MAJOR",
+        "goal run requiresDependencyResolution=compile|goal run|MINOR",
+        "goal run requiresDependencyResolution=compile|goal run requiresDependencyResolution=test|MAJOR",
+        "goal run requiresDependencyResolution=test|goal run requiresDependencyResolution=compile|MINOR",
+        "goal run requiresDependencyResolution=compile|goal run requiresDependencyResolution=compile+runtime|MAJOR",
+        "goal run requiresDependencyResolution=compile+runtime|goal run requiresDependencyResolution=compile|MINOR",
+        "goal run requiresDependencyResolution=runtime|goal run requiresDependencyResolution=runtime+system|MAJOR",
+        "goal run requiresDependencyResolution=runtime+system|goal run requiresDependencyResolution=runtime|MINOR",
+        "goal run requiresDependencyResolution=runtime+system"
+            + "|goal run requiresDependencyResolution=compile+runtime|MAJOR",
+        "goal run requiresDependencyResolution=compile+runtime"
+            + "|goal run requiresDependencyResolution=runtime+system|MINOR",
+        "goal run requiresDependencyResolution=compile|goal run requiresDependencyResolution=runtime|MAJOR",
+        "goal run requiresDependencyResolution=runtime|goal run requiresDependencyResolution=compile|MAJOR",
+        "goal run requiresDependencyResolution=compile|goal run requiresDependencyResolution=runtime+system|MAJOR",
+        "goal run requiresDependencyResolution=test|goal run requiresDependencyResolution=everything|MAJOR",
+        "goal run requiresDependencyResolution=none|goal run|PATCH",
+        "goal run requiresDependencyResolution=test|goal run requiresDependencyResolution=TEST|PATCH",
+        "goal run|goal run requiresDependencyCollection=test|MAJOR",
+        "goal run requiresDependencyCollection=test|goal run|MINOR",
+        "goal run requiresDependencyCollection=compile|goal run requiresDependencyCollection=test|MAJOR",
+        "goal run requiresDependencyCollection=test|goal run requiresDependencyCollection=runtime|MINOR",
+        // Online, forked lifecycle, inheritance, direct invocation, instantiation strategy.
+        "goal run|goal run requiresOnline=true|MAJOR",
+        "goal run requiresOnline=true|goal run|MINOR",
+        "goal run requiresOnline=false|goal run requiresOnline=true|MAJOR",
+        "goal run|goal run executePhase=generate-sources|MAJOR",
+        "goal run executePhase=generate-sources|goal run|MAJOR",
+        "goal run executePhase=generate-sources|goal run executePhase=compile|MAJOR",
+        "goal run|goal run executeGoal=prepare|MAJOR",
+        "goal run executeGoal=prepare|goal run|MAJOR",
+        "goal run executeGoal=prepare|goal run executeGoal=init|MAJOR",
+        "goal run executePhase=compile|goal run executePhase=compile executeLifecycle=demo|MAJOR",
+        "goal run executePhase=compile executeLifecycle=demo|goal run executePhase=compile|MAJOR",
+        "goal run executePhase=compile executeLifecycle=demo|goal run executePhase=compile executeLifecycle=x|MAJOR",
+        "goal run|goal run inheritedByDefault=false|MAJOR",
+        "goal run inheritedByDefault=false|goal run|MAJOR",
+        "goal run|goal run requiresDirectInvocation=true|MAJOR",
+        "goal run requiresDirectInvocation=true|goal run|MINOR",
+        "goal run|goal run instantiationStrategy=singleton|PATCH",
+        "goal run instantiationStrategy=singleton|goal run instantiationStrategy=keep-alive|PATCH",
+        "goal run instantiationStrategy=singleton|goal run|PATCH",
         // Plugin.
         "plugin demo requiredJavaVersion=17|plugin demo requiredJavaVersion=21|MAJOR",
         "plugin demo requiredJavaVersion=17|plugin demo requiredJavaVersion=11|MINOR",
@@ -106,6 +149,28 @@ class ContractComparatorTest {
         "plugin demo|plugin renamed|MAJOR" })
     void attributeRules(String before, String after, Level expected) {
         assertThat(level(before, after)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @CsvSource(delimiter = '|', value = {
+        "goal run|goal run requiresOnline=false inheritedByDefault=true requiresDirectInvocation=false "
+            + "instantiationStrategy=per-lookup",
+        "goal run requiresOnline=false inheritedByDefault=true requiresDirectInvocation=false "
+            + "instantiationStrategy=per-lookup|goal run" })
+    void missingGoalAttributeIsMavenDefault(String before, String after) {
+        assertThat(compare(before, after)).isEmpty();
+    }
+
+    @Test
+    void describesScopeChanges() {
+        List<Change> changes = compare("goal run requiresDependencyResolution=compile\n",
+            "goal run requiresDependencyResolution=test requiresOnline=true\n");
+
+        assertThat(changes).extracting(Change::describe).containsExactly(
+            "goal run: requiresDependencyResolution changed from compile to test",
+            "goal run: requiresOnline=true added");
+        assertThat(changes).extracting(Change::reason).containsExactly(
+            "the goal resolves more dependencies; builds get slower or fail offline", "offline builds fail");
     }
 
     @Test
