@@ -54,6 +54,29 @@ The Markdown report lands in the job summary (`githubSummary`), violations are a
 
 To introduce the check without blocking pull requests, add `-Dpinkypromise.failOnViolation=false` until it has proven itself; violations are then warnings.
 
+## Release
+
+A pull request check that only warns does not stop a release whose version step is too small, for example a patch release that adds a parameter. Run `check` in the release build too, with the release version as the project version (`-Drevision=X.Y.Z`), `-Dpinkypromise.baselineVersion='[0,)'` and no `allowedLevel`:
+
+- The baseline is the highest release lower than the target, on any line: `1.0.5` for `1.0.6` (a newer `1.1.1` is left out), `1.1.1` for `1.2.0`. A release of the target version itself is left out too, so a re-run of a release still compares with the one before it.
+- The allowed level is the version step from that baseline: `patch` for `1.0.5` to `1.0.6`, `minor` for `1.1.1` to `1.2.0`, `major` for `1.1.1` to `2.0.0`. Below `1.0.0` a minor step allows a major change and a patch step a minor one.
+- Keep `failOnViolation=true` (the default), so the release fails before anything is deployed.
+
+Do not set `allowedLevel` here: with it, the range is not limited to versions lower than the target, so a release on an older line would be compared with the newest release of all. When the project version is a placeholder, `-Dpinkypromise.targetVersion=X.Y.Z` works instead of `-Drevision`. Before the first release the range has no release, and the check is skipped.
+
+```yaml
+      - name: Build and Verify
+        env:
+          VERSION: ${{ steps.release_version.outputs.version }}
+        # -U: the release before this one is seen even when the cached metadata is older.
+        run: >-
+          mvn -B -ntp -U clean verify
+          -Drevision="$VERSION"
+          -Dpinkypromise.baselineVersion='[0,)'
+```
+
+Run it in the build that verifies the release, before the step that deploys it, as `check` is bound to `verify`. A separate deploy build without `baselineVersion` skips the check; do not pass `-Dpinkypromise.skip` there, as it also skips `embed` and the deployed JAR would lack its contract.
+
 ## Notes
 
 - The baseline JAR and the versions of a range are resolved from the project and plugin repositories. A release whose deployment is not yet published (e.g. still "validated" in the Central Portal) is not in the metadata yet, so a range picks the release before it.
