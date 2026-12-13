@@ -18,7 +18,9 @@ class SchemaTest {
         assertThat(Schema.DESCRIPTOR.format()).isEqualTo(
             """
             # keys plugin: goalPrefix requiredJavaVersion requiredMavenVersion
-            # keys goal: phase requiresProject aggregator threadSafe deprecated
+            # keys goal: phase requiresProject aggregator threadSafe requiresDependencyResolution \
+            requiresDependencyCollection requiresOnline executePhase executeGoal executeLifecycle inheritedByDefault \
+            requiresDirectInvocation instantiationStrategy deprecated
             # keys param: alias type required property expression default deprecated
             """);
     }
