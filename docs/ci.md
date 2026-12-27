@@ -1,17 +1,30 @@
 # CI setup
 
-`check` needs two things a CI-friendly build often does not know: the **baseline** (the last release of the line) and the **allowed level** (or the target version). With `<version>${revision}</version>` the project version is a placeholder such as `0.0.0-SNAPSHOT`, so derive both in the workflow and pass them as properties.
-
-## GitHub Actions
-
-`-Dpinkypromise.policy=github` derives both on a pull request (`pull_request` or `pull_request_target` event) from the branch it targets (`GITHUB_BASE_REF`):
+`check` needs two things a CI-friendly build often does not know: the **baseline** (the last release of the line) and the **allowed level** (or the target version). With `<version>${revision}</version>` the project version is a placeholder such as `0.0.0-SNAPSHOT`, so `check` derives both from the branch the change goes into, with [branch rules](configuration.md#branch-rules):
 
 | Base branch | Baseline | Allowed level |
 |---|---|---|
 | `release/X.Y.x` | `[X.Y,X.(Y+1))`, the latest release of the line | `patch` |
-| any other, e.g. `master` | `[0,)`, the latest release | `minor`, or `major` when the pull request's milestone is `X.0.0` |
+| any other, e.g. `master` | `[0,)`, the latest release | `minor`, or `major` when the milestone is `X.0.0` |
 
-The milestone is read from the event file (`$GITHUB_EVENT_PATH`, `pull_request.milestone.title`). Before the first release of a line the range has no release, and the check is skipped. On any other event nothing is derived, and `check` runs as without the policy.
+These are the defaults; `<branchRules>` replaces them (see [Custom branch rules](#custom-branch-rules)). The base branch is a pull request's target branch, or the pushed branch on a push. `-Dpinkypromise.ci` reads it, and the milestone, from the CI's environment:
+
+| `ci` | Pull (merge) request | Push | Milestone |
+|---|---|---|---|
+| `github` | `GITHUB_BASE_REF` (`pull_request`, `pull_request_target`) | `GITHUB_REF_NAME` (`push`) | `pull_request.milestone.title` in `$GITHUB_EVENT_PATH` |
+| `gitlab` | `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` | `CI_COMMIT_BRANCH` | `CI_MERGE_REQUEST_MILESTONE` |
+| `bitbucket` | `BITBUCKET_PR_DESTINATION_BRANCH` | `BITBUCKET_BRANCH` | |
+| `azure` | `SYSTEM_PULLREQUEST_TARGETBRANCH` | `BUILD_SOURCEBRANCH` | |
+| `jenkins` | `CHANGE_TARGET` | `BRANCH_NAME` | |
+| `auto` | the CI whose marker is set: `GITHUB_ACTIONS`, `GITLAB_CI`, `BITBUCKET_BUILD_NUMBER`, `TF_BUILD` or `JENKINS_URL` | | |
+
+- `refs/heads/` is removed from Azure's refs.
+- A tag build has no base branch, and nothing is derived: a GitHub `push` of a tag (`GITHUB_REF_TYPE=tag`), a GitLab or Bitbucket tag pipeline (no `CI_COMMIT_BRANCH` or `BITBUCKET_BRANCH`), an Azure `refs/tags/` ref, a Jenkins build with `TAG_NAME`. So does a GitHub event other than a pull request or `push` (e.g. `schedule`), and `auto` outside a known CI.
+- `-Dpinkypromise.baseBranch` and `-Dpinkypromise.milestone` set explicitly win over the CI's values, and work without `ci` on any CI.
+- `baselineVersion`, `baseline`, `allowedLevel` and `targetVersion` set explicitly win over what the rules derive, e.g. `-Dpinkypromise.allowedLevel=major` for a breaking change without a milestone.
+- Before the first release of a line the range has no release, and the check is skipped. When nothing is derived, `check` runs as without the rules.
+
+## GitHub Actions
 
 ```yaml
 on:
@@ -34,23 +47,69 @@ jobs:
           java-version: '17'
           cache: maven
       # -U: a release published since the cached metadata was written is seen.
-      - run: mvn -B -ntp -U verify -Dpinkypromise.policy=github
+      - run: mvn -B -ntp -U verify -Dpinkypromise.ci=github
 ```
 
-`check` logs what it derived:
+`check` logs where the base branch came from, the rule that matched and what it derived:
 
 ```
-[INFO] GitHub policy: pull request into the release branch release/1.1.x: baseline [1.1,1.2), allowed level patch.
+[INFO] Branch rules: base branch release/1.1.x (GITHUB_BASE_REF) matches the rule release/{X}.{Y}.x: baseline [1.1,1.2), allowed level patch.
 [INFO] Baseline: 1.1.3, the highest release in [1.1,1.2).
 ```
-
-- Release branches named differently: `-Dpinkypromise.releaseBranch=maintenance-X.Y`, where `X` stands for the major and `Y` for the minor version.
-- `baselineVersion`, `baseline`, `allowedLevel` and `targetVersion` set explicitly win over what the policy derives, e.g. `-Dpinkypromise.allowedLevel=major` for a breaking pull request without a milestone.
-- Another policy (other branch names, other CI) passes `-Dpinkypromise.baselineVersion` and `-Dpinkypromise.allowedLevel` itself; see [Baseline range](configuration.md#baseline-range).
 
 The Markdown report lands in the job summary (`githubSummary`), violations are annotated at the changed lines of the contract file (`githubAnnotations`), and the JSON is in `target/pinkypromise-report.json`. Pin the actions by commit SHA in your own workflow.
 
 To introduce the check without blocking pull requests, add `-Dpinkypromise.failOnViolation=false` until it has proven itself; violations are then warnings.
+
+## GitLab CI
+
+In a merge request pipeline the target branch and the milestone of the merge request are used; in a branch pipeline the branch itself.
+
+```yaml
+semver:
+  image: maven:3-eclipse-temurin-17
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+  script:
+    - mvn -B -ntp -U verify -Dpinkypromise.ci=gitlab
+```
+
+## Other CI
+
+On Bitbucket Pipelines, Azure Pipelines or Jenkins (multibranch), `-Dpinkypromise.ci=bitbucket`, `azure` or `jenkins` works the same way, and `-Dpinkypromise.ci=auto` detects the CI. On any other CI pass the base branch (and the milestone, if any) yourself:
+
+```shell
+mvn -B -ntp -U verify -Dpinkypromise.baseBranch="$TARGET_BRANCH" -Dpinkypromise.milestone="$MILESTONE"
+```
+
+## Custom branch rules
+
+Other branch names, such as `develop` and `support/X.x`, need their own rules in the plugin configuration. They replace the defaults, and the first that matches wins:
+
+```xml
+<plugin>
+    <groupId>dev.nichar</groupId>
+    <artifactId>pinkypromise-maven-plugin</artifactId>
+    <configuration>
+        <branchRules>
+            <branchRule>
+                <branch>support/{X}.x</branch>
+                <baseline>[{X},{X+1})</baseline>   <!-- the latest release of the major version -->
+                <allowedLevel>patch</allowedLevel>
+            </branchRule>
+            <branchRule>
+                <branch>develop</branch>
+                <baseline>[0,)</baseline>
+                <allowedLevel>minor</allowedLevel>
+                <majorMilestone>\d+\.0\.0</majorMilestone>
+            </branchRule>
+        </branchRules>
+    </configuration>
+</plugin>
+```
+
+A base branch that no rule matches, here `main` or a feature branch, derives nothing; add a `*` rule last to cover them. See [Branch rules](configuration.md#branch-rules) for the syntax.
 
 ## Release
 

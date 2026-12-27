@@ -9,6 +9,7 @@ import static dev.nichar.pinkypromise.MojoHarness.set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.nichar.pinkypromise.branch.BranchRule;
 import dev.nichar.pinkypromise.contract.ClassReader;
 import dev.nichar.pinkypromise.contract.Schema;
 import java.io.ByteArrayOutputStream;
@@ -504,13 +505,13 @@ class CheckMojoTest {
     }
 
     private void pullRequest(String base) {
-        set(mojo, "policy", "GitHub");
+        set(mojo, "ci", "GitHub");
         environment.put("GITHUB_EVENT_NAME", "pull_request");
         environment.put("GITHUB_BASE_REF", base);
     }
 
     @Test
-    void githubPolicyDerivesTheLineAndPatchOnAReleaseBranch() throws IOException {
+    void githubDerivesTheLineAndPatchOnAReleaseBranch() throws IOException {
         baselineJar = jar();
         rangeVersions = List.of("1.0.0", "1.0.1");
         pullRequest("release/1.0.x");
@@ -519,14 +520,15 @@ class CheckMojoTest {
 
         assertThat(range.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:[1.0,1.1)");
         assertThat(harness.lines("info")).contains(
-            "GitHub policy: pull request into the release branch release/1.0.x: baseline [1.0,1.1), allowed level patch.",
+            "Branch rules: base branch release/1.0.x (GITHUB_BASE_REF) matches the rule release/{X}.{Y}.x: baseline "
+                + "[1.0,1.1), allowed level patch.",
             "Baseline: 1.0.1, the highest release in [1.0,1.1).");
         assertThat(harness.lines("error")).contains("Needs a minor release, but the target version allows only patch "
             + "changes.");
     }
 
     @Test
-    void githubPolicyDerivesMinorOnTheDefaultBranch() throws Exception {
+    void githubDerivesMinorOnTheDefaultBranch() throws Exception {
         baselineJar = jar();
         rangeVersions = List.of("1.0.0");
         pullRequest("master");
@@ -535,27 +537,57 @@ class CheckMojoTest {
 
         assertThat(range.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:[0,)");
         assertThat(harness.lines("info")).contains(
-            "GitHub policy: pull request into master: baseline [0,), allowed level minor.",
+            "Branch rules: base branch master (GITHUB_BASE_REF) matches the rule *: baseline [0,), allowed level minor.",
             "Needs: minor (allowed: minor).");
         assertThat(harness.lines("warn"))
-            .contains("GitHub policy: GITHUB_EVENT_PATH is not set, so the milestone is not read.");
+            .contains("Branch rules: GITHUB_EVENT_PATH is not set, so the milestone is not read.");
     }
 
     @Test
-    void githubPolicyUsesTheConfiguredReleaseBranch() throws Exception {
+    void baseBranchUsesTheConfiguredRules() throws Exception {
         baselineJar = jar();
         rangeVersions = List.of("1.0.0");
-        pullRequest("maintenance-1.0");
-        set(mojo, "releaseBranch", "maintenance-X.Y");
+        set(mojo, "baseBranch", "support/1.x");
+        set(mojo, "milestone", "2.0.0");
+        set(mojo, "branchRules", List.of(new BranchRule("support/{X}.x", "[{X},{X+1})", "patch", null),
+            new BranchRule("develop", "[0,)", "minor", "\\d+\\.0\\.0")));
         set(mojo, "failOnViolation", false);
 
         mojo.execute();
 
-        assertThat(range.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:[1.0,1.1)");
+        assertThat(range.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:[1,2)");
+        assertThat(harness.lines("info")).contains("Branch rules: base branch support/1.x (pinkypromise.baseBranch) "
+            + "matches the rule support/{X}.x: baseline [1,2), allowed level patch.");
     }
 
     @Test
-    void explicitVersionsWinOverTheGithubPolicy() throws Exception {
+    void explicitMilestoneAllowsMajor() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("1.0.0");
+        set(mojo, "baseBranch", "master");
+        set(mojo, "milestone", "2.0.0");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains("Branch rules: base branch master (pinkypromise.baseBranch) matches "
+            + "the rule *, milestone 2.0.0 (pinkypromise.milestone): baseline [0,), allowed level major.",
+            "Needs: minor (allowed: major).");
+    }
+
+    @Test
+    void baseBranchWithoutAMatchingRuleDerivesNothing() throws Exception {
+        set(mojo, "baseBranch", "main");
+        set(mojo, "branchRules", List.of(new BranchRule("develop", "[0,)", "minor", null)));
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).containsExactly(
+            "Branch rules: base branch main (pinkypromise.baseBranch) matches no rule, nothing derived.",
+            "No baseline set, check skipped: set pinkypromise.baselineVersion to a release or a range such as [0,), or pinkypromise.baseline to a local file.");
+    }
+
+    @Test
+    void explicitVersionsWinOverTheBranchRules() throws Exception {
         baselineJar = jar();
         pullRequest("release/1.0.x");
         set(mojo, "baselineVersion", "1.0.0");
@@ -565,52 +597,67 @@ class CheckMojoTest {
 
         assertThat(range.get()).isNull();
         assertThat(harness.lines("info")).contains(
-            "GitHub policy: pinkypromise.baselineVersion is set, it wins over the derived baseline.",
-            "GitHub policy: pinkypromise.targetVersion is set, it wins over the derived allowed level.",
+            "Branch rules: pinkypromise.baselineVersion is set, it wins over the derived baseline.",
+            "Branch rules: pinkypromise.targetVersion is set, it wins over the derived allowed level.",
             "Needs: minor (allowed: minor).");
     }
 
     @Test
-    void explicitBaselineAndLevelWinOverTheGithubPolicy() throws Exception {
+    void explicitBaselineAndLevelWinOverTheBranchRules() throws Exception {
         localBaseline(COMPATIBLE, "minor");
         pullRequest("release/1.0.x");
 
         mojo.execute();
 
         assertThat(harness.lines("info")).contains(
-            "GitHub policy: pinkypromise.baseline is set, it wins over the derived baseline.",
-            "GitHub policy: pinkypromise.allowedLevel is set, it wins over the derived allowed level.",
+            "Branch rules: pinkypromise.baseline is set, it wins over the derived baseline.",
+            "Branch rules: pinkypromise.allowedLevel is set, it wins over the derived allowed level.",
             "Needs: minor (allowed: minor).");
     }
 
     @Test
-    void githubPolicyDerivesNothingOutsideAPullRequest() throws Exception {
-        set(mojo, "policy", "github");
+    void githubDerivesNothingOnATagPush() throws Exception {
+        set(mojo, "ci", "github");
         environment.put("GITHUB_EVENT_NAME", "push");
+        environment.put("GITHUB_REF_TYPE", "tag");
+        environment.put("GITHUB_REF_NAME", "v1.0.0");
 
         mojo.execute();
 
         assertThat(harness.lines("info")).containsExactly(
-            "GitHub policy: event push is not a pull request, nothing derived.",
+            "Branch rules: GitHub push of the tag v1.0.0, nothing derived.",
             "No baseline set, check skipped: set pinkypromise.baselineVersion to a release or a range such as [0,), or pinkypromise.baseline to a local file.");
     }
 
     @Test
-    void unknownPolicyIsAnError() {
-        set(mojo, "policy", "gitlab");
+    void withoutBaseBranchAndCiNothingIsDerived() throws Exception {
+        // The CI's environment is not read without pinkypromise.ci, as before the branch rules.
+        environment.put("GITHUB_ACTIONS", "true");
+        environment.put("GITHUB_EVENT_NAME", "push");
+        environment.put("GITHUB_REF_NAME", "release/1.0.x");
+        set(mojo, "milestone", "2.0.0");
 
-        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
-            .hasMessage("Unknown pinkypromise.policy 'gitlab'; use github");
+        mojo.execute();
+
+        assertThat(harness.lines("info")).containsExactly(
+            "No baseline set, check skipped: set pinkypromise.baselineVersion to a release or a range such as [0,), or pinkypromise.baseline to a local file.");
     }
 
     @Test
-    void releaseBranchWithoutMinorIsAnError() {
-        set(mojo, "policy", "github");
-        set(mojo, "releaseBranch", "release/X.x");
+    void unknownCiIsAnError() {
+        set(mojo, "ci", "travis");
 
         assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
-            .hasMessage("pinkypromise.releaseBranch 'release/X.x' needs X (the major) and Y (the minor version) "
-                + "once each, e.g. release/X.Y.x");
+            .hasMessage("Unknown pinkypromise.ci 'travis'; use auto, github, gitlab, bitbucket, azure, jenkins");
+    }
+
+    @Test
+    void invalidBranchRuleIsAnErrorEvenWithoutBaseBranch() {
+        set(mojo, "branchRules", List.of(new BranchRule("release/{X}.x", "[{X}.{Y},)", "patch", null)));
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessage("The <branchRule> of the branch 'release/{X}.x' uses {Y} in its <baseline>, but its <branch> "
+                + "has no {Y}");
     }
 
     @Test

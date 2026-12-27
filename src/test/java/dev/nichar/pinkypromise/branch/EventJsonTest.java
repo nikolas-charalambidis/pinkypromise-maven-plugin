@@ -3,7 +3,7 @@
  * Copyright 2026 Nikolas Charalambidis
  */
 
-package dev.nichar.pinkypromise.policy;
+package dev.nichar.pinkypromise.branch;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

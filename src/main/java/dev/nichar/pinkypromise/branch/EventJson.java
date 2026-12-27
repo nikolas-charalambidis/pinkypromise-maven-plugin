@@ -3,7 +3,7 @@
  * Copyright 2026 Nikolas Charalambidis
  */
 
-package dev.nichar.pinkypromise.policy;
+package dev.nichar.pinkypromise.branch;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -15,7 +15,7 @@ import java.util.Map;
  *
  * <p>
  * Objects become maps, arrays lists, strings strings and {@code null} {@code null}; numbers, {@code true} and
- * {@code false} stay their token text, as the policy reads only strings.
+ * {@code false} stay their token text, as only strings are read.
  * </p>
  */
 final class EventJson {

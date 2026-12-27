@@ -22,7 +22,7 @@ As far as we found, no other tool compares a Maven plugin descriptor with a prev
 
 ## Does it find the baseline by itself?
 
-Give it a range, and it takes the highest release in it: `-Dpinkypromise.baselineVersion='[1.1,1.2)'`; see [Baseline range](configuration.md#baseline-range). Which range fits a branch is your policy, so CI passes it. For the common case, `-Dpinkypromise.policy=github` derives the range and the allowed level of a GitHub pull request from its base branch and milestone; see [CI setup](ci.md). Without a baseline, or with a range that has no release yet, `check` does nothing.
+Give it a range, and it takes the highest release in it: `-Dpinkypromise.baselineVersion='[1.1,1.2)'`; see [Baseline range](configuration.md#baseline-range). Which range fits a branch follows your branching rules: `-Dpinkypromise.ci=github` (or `gitlab`, `bitbucket`, `azure`, `jenkins`, `auto`) derives the range and the allowed level from the base branch and milestone of a pull request or push, with [branch rules](configuration.md#branch-rules) for `release/X.Y.x` by default and your own in `<branchRules>`; see [CI setup](ci.md). Without a baseline, or with a range that has no release yet, `check` does nothing.
 
 ## My project version is `0.0.0-SNAPSHOT` (`${revision}`). What is the allowed level?
 
