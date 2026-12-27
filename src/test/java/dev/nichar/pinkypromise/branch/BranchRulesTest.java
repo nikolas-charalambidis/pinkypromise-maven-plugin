@@ -1,0 +1,208 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ * Copyright 2026 Nikolas Charalambidis
+ */
+
+package dev.nichar.pinkypromise.branch;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.nichar.pinkypromise.branch.BranchRules.Derivation;
+import dev.nichar.pinkypromise.compare.Level;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+
+class BranchRulesTest {
+
+    /** How often the milestone was read. */
+    private final AtomicInteger milestoneReads = new AtomicInteger();
+
+    private Inputs inputs(String baseBranch, String milestone) {
+        return new Inputs(baseBranch, "test", () -> {
+            milestoneReads.incrementAndGet();
+            return milestone;
+        }, "the milestone source");
+    }
+
+    private static Derivation derive(List<BranchRule> rules, String baseBranch) {
+        return new BranchRules(rules).derive(Inputs.of(baseBranch, "pinkypromise.baseBranch"));
+    }
+
+    private static BranchRule rule(String branch, String baseline) {
+        return new BranchRule(branch, baseline, "patch", null);
+    }
+
+    @Test
+    void defaultReleaseBranchAllowsPatchOfItsLine() {
+        Derivation derivation = new BranchRules(List.of()).derive(inputs("release/1.1.x", "3.0.0"));
+
+        assertThat(derivation.derived()).isTrue();
+        assertThat(derivation.baselineVersion()).isEqualTo("[1.1,1.2)");
+        assertThat(derivation.allowedLevel()).isEqualTo(Level.PATCH);
+        assertThat(derivation.summary()).isEqualTo("Branch rules: base branch release/1.1.x (test) matches the rule "
+            + "release/{X}.{Y}.x: baseline [1.1,1.2), allowed level patch.");
+        // The release rule has no majorMilestone, so the milestone is never read.
+        assertThat(milestoneReads).hasValue(0);
+    }
+
+    @Test
+    void defaultRulesAllowMinorOnAnyOtherBranch() {
+        for (String branch : List.of("master", "main", "feature/branch-rules", "release/1a1.x", "release/1.x")) {
+            Derivation derivation = new BranchRules(null).derive(inputs(branch, null));
+
+            assertThat(derivation.baselineVersion()).as(branch).isEqualTo("[0,)");
+            assertThat(derivation.allowedLevel()).as(branch).isEqualTo(Level.MINOR);
+            assertThat(derivation.summary()).as(branch).endsWith(" (test) matches the rule *: baseline [0,), allowed "
+                + "level minor.");
+        }
+    }
+
+    @Test
+    void defaultRulesAllowMajorWithAMajorMilestone() {
+        Derivation derivation = new BranchRules(List.of()).derive(inputs("master", " 2.0.0 "));
+
+        assertThat(derivation.allowedLevel()).isEqualTo(Level.MAJOR);
+        assertThat(derivation.summary()).isEqualTo("Branch rules: base branch master (test) matches the rule *, "
+            + "milestone 2.0.0 (the milestone source): baseline [0,), allowed level major.");
+        assertThat(milestoneReads).hasValue(1);
+    }
+
+    @Test
+    void otherMilestoneKeepsTheLevel() {
+        Derivation derivation = new BranchRules(List.of()).derive(inputs("master", "1.3.0"));
+
+        assertThat(derivation.allowedLevel()).isEqualTo(Level.MINOR);
+        assertThat(derivation.summary()).contains(", milestone 1.3.0 (the milestone source): ");
+    }
+
+    @Test
+    void blankMilestoneIsNotLogged() {
+        assertThat(new BranchRules(List.of()).derive(inputs("master", " ")).summary()).doesNotContain("milestone");
+    }
+
+    @Test
+    void majorRuleNeverReadsTheMilestone() {
+        BranchRule next = new BranchRule("next", "[0,)", "major", ".*");
+
+        assertThat(new BranchRules(List.of(next)).derive(inputs("next", "2.0.0")).allowedLevel())
+            .isEqualTo(Level.MAJOR);
+        assertThat(milestoneReads).hasValue(0);
+    }
+
+    @Test
+    void defaultsAreTheDocumentedRules() {
+        assertThat(BranchRules.DEFAULTS).containsExactly(
+            new BranchRule("release/{X}.{Y}.x", "[{X}.{Y},{X}.{Y+1})", "patch", null),
+            new BranchRule("*", "[0,)", "minor", "\\d+\\.0\\.0"));
+    }
+
+    @Test
+    void firstMatchingRuleWins() {
+        List<BranchRule> rules = List.of(rule("support/{X}.x", "[{X},{X+1})"), rule("support/*", "[0,)"),
+            new BranchRule("*", "1.0.0", "minor", null));
+
+        assertThat(derive(rules, "support/1.x").baselineVersion()).isEqualTo("[1,2)");
+        assertThat(derive(rules, "support/legacy").baselineVersion()).isEqualTo("[0,)");
+        assertThat(derive(rules, "develop").baselineVersion()).isEqualTo("1.0.0");
+        assertThat(derive(rules, "develop").allowedLevel()).isEqualTo(Level.MINOR);
+    }
+
+    @Test
+    void templatesAddOneToTheCapturedNumbers() {
+        List<BranchRule> rules = List.of(rule("v{X}.{Y}", "[{X}.{Y},{X+1}.0) {Y+1}"));
+
+        // Leading zeros are dropped, and a large number does not overflow.
+        assertThat(derive(rules, "v09.99999999999999999999").baselineVersion())
+            .isEqualTo("[9.99999999999999999999,10.0) 100000000000000000000");
+    }
+
+    @Test
+    void capturedNumbersAreDigits() {
+        List<BranchRule> rules = List.of(rule("release/{X}.{Y}.x", "[{X}.{Y},)"));
+
+        assertThat(derive(rules, "release/1.x.x").derived()).isFalse();
+        assertThat(derive(rules, "release/-1.0.x").derived()).isFalse();
+        assertThat(derive(rules, "release/.0.x").derived()).isFalse();
+    }
+
+    @Test
+    void starMatchesAnyCharactersIncludingSlashes() {
+        List<BranchRule> rules = List.of(rule("feature/*/x", "[0,)"));
+
+        assertThat(derive(rules, "feature/a/b/x").derived()).isTrue();
+        assertThat(derive(rules, "feature//x").derived()).isTrue();
+        assertThat(derive(rules, "feature/a/y").derived()).isFalse();
+    }
+
+    @Test
+    void otherCharactersAreLiteral() {
+        List<BranchRule> rules = List.of(rule("release-(1.0)+", "[0,)"));
+
+        assertThat(derive(rules, "release-(1.0)+").derived()).isTrue();
+        assertThat(derive(rules, "release-(1x0)+").derived()).isFalse();
+        assertThat(derive(rules, "release-1.0").derived()).isFalse();
+    }
+
+    @Test
+    void noMatchingRuleDerivesNothing() {
+        Derivation derivation = derive(List.of(rule("develop", "[0,)")), "main");
+
+        assertThat(derivation.derived()).isFalse();
+        assertThat(derivation.baselineVersion()).isNull();
+        assertThat(derivation.allowedLevel()).isNull();
+        assertThat(derivation.summary()).isEqualTo(
+            "Branch rules: base branch main (pinkypromise.baseBranch) matches no rule, nothing derived.");
+    }
+
+    @Test
+    void noBaseBranchDerivesNothing() {
+        Derivation derivation = new BranchRules(List.of()).derive(Inputs.none("GitHub push of the tag v1.0.0"));
+
+        assertThat(derivation.derived()).isFalse();
+        assertThat(derivation.summary()).isEqualTo("Branch rules: GitHub push of the tag v1.0.0, nothing derived.");
+    }
+
+    @Test
+    void invalidRulesAreErrorsNamingTheRule() {
+        assertInvalid(new BranchRule(null, "[0,)", "minor", null), "<branchRule> 1 needs a <branch>");
+        assertInvalid(new BranchRule("dev", " ", "minor", null),
+            "The <branchRule> of the branch 'dev' needs a <baseline>, e.g. [0,) or [{X}.{Y},{X}.{Y+1})");
+        assertInvalid(new BranchRule("dev", "[0,)", null, null),
+            "The <branchRule> of the branch 'dev' needs an <allowedLevel>: patch, minor or major");
+        assertInvalid(new BranchRule("dev", "[0,)", "huge", null),
+            "The <branchRule> of the branch 'dev': Unknown level 'huge'; use patch, minor or major");
+        assertInvalid(new BranchRule("dev", "[0,)", "minor", "(2"), "The <branchRule> of the branch 'dev' has an "
+            + "invalid <majorMilestone>: Unclosed group");
+        assertInvalid(rule("{X}.{X}.x", "[0,)"), "The <branchRule> of the branch '{X}.{X}.x' has {X} more than once");
+        assertInvalid(rule("{Z}.x", "[0,)"),
+            "The <branchRule> of the branch '{Z}.x' has the unknown placeholder {Z} in its <branch>; use {X} or {Y}");
+        assertInvalid(rule("{X+1}.x", "[0,)"), "The <branchRule> of the branch '{X+1}.x' has the unknown placeholder "
+            + "{X+1} in its <branch>; use {X} or {Y}");
+        assertInvalid(rule("{X}.x", "[{X}.{Y-1},)"), "The <branchRule> of the branch '{X}.x' has the unknown "
+            + "placeholder {Y-1} in its <baseline>; use {X}, {Y}, {X+1} or {Y+1}");
+        assertInvalid(rule("{Y}.x", "[{X+1},)"),
+            "The <branchRule> of the branch '{Y}.x' uses {X+1} in its <baseline>, but its <branch> has no {X}");
+    }
+
+    @Test
+    void invalidSecondRuleIsNamedByPosition() {
+        assertThatThrownBy(() -> new BranchRules(List.of(rule("dev", "[0,)"), new BranchRule(" ", "[0,)", "minor",
+            null)))).isInstanceOf(IllegalArgumentException.class).hasMessage("<branchRule> 2 needs a <branch>");
+    }
+
+    private static void assertInvalid(BranchRule rule, String message) {
+        assertThatThrownBy(() -> new BranchRules(List.of(rule))).isInstanceOf(IllegalArgumentException.class)
+            .hasMessage(message);
+    }
+
+    @Test
+    void ruleDescribesItself() {
+        assertThat(BranchRules.DEFAULTS.get(0)).hasToString("release/{X}.{Y}.x: [{X}.{Y},{X}.{Y+1})" + ", patch");
+        assertThat(BranchRules.DEFAULTS.get(1)).hasToString("*: [0,), minor, major on milestone \\d+\\.0\\.0");
+        assertThat(BranchRules.DEFAULTS.get(1)).hasSameHashCodeAs(new BranchRule("*", "[0,)", "minor",
+            "\\d+\\.0\\.0")).isNotEqualTo(rule("*", "[0,)")).isNotEqualTo("*");
+        assertThat(new BranchRule().getBranch()).isNull();
+    }
+}

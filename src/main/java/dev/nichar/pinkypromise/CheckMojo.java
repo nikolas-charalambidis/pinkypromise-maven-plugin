@@ -5,6 +5,9 @@
 
 package dev.nichar.pinkypromise;
 
+import dev.nichar.pinkypromise.branch.BranchRule;
+import dev.nichar.pinkypromise.branch.BranchRules;
+import dev.nichar.pinkypromise.branch.Inputs;
 import dev.nichar.pinkypromise.compare.Change;
 import dev.nichar.pinkypromise.compare.ContractComparator;
 import dev.nichar.pinkypromise.compare.Level;
@@ -12,7 +15,6 @@ import dev.nichar.pinkypromise.compare.Versions;
 import dev.nichar.pinkypromise.contract.Contract;
 import dev.nichar.pinkypromise.contract.Kind;
 import dev.nichar.pinkypromise.contract.Sections;
-import dev.nichar.pinkypromise.policy.GitHubPolicy;
 import dev.nichar.pinkypromise.report.Report;
 import java.io.File;
 import java.io.FileDescriptor;
@@ -25,7 +27,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import javax.inject.Inject;
@@ -51,9 +52,9 @@ import org.eclipse.aether.version.Version;
  *
  * <p>
  * The allowed level comes from {@code allowedLevel} when set, otherwise from the step between {@code baselineVersion}
- * and {@code targetVersion} (the project version when not set). With {@code policy=github}, a pull request on GitHub
- * Actions derives the baseline range and the allowed level from its base branch. Without a baseline, or with a range
- * that has no release yet, the goal does nothing.
+ * and {@code targetVersion} (the project version when not set). With {@code baseBranch} or {@code ci}, the branch rules
+ * derive the baseline range and the allowed level from the branch the change goes into. Without a baseline, or with a
+ * range that has no release yet, the goal does nothing.
  * </p>
  */
 @Mojo(name = "check", defaultPhase = LifecyclePhase.VERIFY, threadSafe = true, requiresDependencyResolution = ResolutionScope.RUNTIME)
@@ -68,8 +69,8 @@ public class CheckMojo extends AbstractContractFileMojo {
     /** Environment variable of the GitHub Actions workspace, the checkout that annotation paths are relative to. */
     private static final String GITHUB_WORKSPACE = "GITHUB_WORKSPACE";
 
-    /** The value of {@code policy} that derives the baseline and the allowed level on GitHub Actions. */
-    private static final String GITHUB_POLICY = "github";
+    /** The prefix of the log lines of the branch rules. */
+    private static final String BRANCH_RULES = "Branch rules: ";
 
     /** The title of the GitHub annotations. */
     private static final String ANNOTATION_TITLE = "Plugin contract";
@@ -116,20 +117,35 @@ public class CheckMojo extends AbstractContractFileMojo {
     private String allowedLevel;
 
     /**
-     * Derives {@code baselineVersion} and {@code allowedLevel} from the CI when they are not set. {@code github}: on a
-     * GitHub Actions pull request, a base branch matching {@code releaseBranch} gives the range {@code [X.Y,X.(Y+1))}
-     * and {@code patch}, any other base branch {@code [0,)} and {@code minor}, or {@code major} with a milestone
-     * {@code X.0.0}. On any other event nothing is derived.
+     * The branch the change goes into: a pull request's target branch, or the pushed branch. The first of the
+     * {@code branchRules} that matches it derives {@code baselineVersion} and {@code allowedLevel} when they are not
+     * set. Not set: read from the CI's environment with {@code ci}, otherwise nothing is derived.
      */
-    @Parameter(property = "pinkypromise.policy")
-    private String policy;
+    @Parameter(property = "pinkypromise.baseBranch")
+    private String baseBranch;
 
     /**
-     * The release branches of {@code policy=github}: {@code X} stands for the major and {@code Y} for the minor
-     * version; every other character is literal.
+     * The milestone of the change, e.g. {@code 2.0.0}: a branch rule's {@code majorMilestone} that matches it allows
+     * {@code major}. Not set: read from the CI's environment with {@code ci}, where the CI has one.
      */
-    @Parameter(property = "pinkypromise.releaseBranch", defaultValue = GitHubPolicy.DEFAULT_RELEASE_BRANCH)
-    private String releaseBranch = GitHubPolicy.DEFAULT_RELEASE_BRANCH;
+    @Parameter(property = "pinkypromise.milestone")
+    private String milestone;
+
+    /**
+     * Reads {@code baseBranch} and {@code milestone} from a CI's environment when they are not set: {@code github},
+     * {@code gitlab}, {@code bitbucket}, {@code azure}, {@code jenkins}, or {@code auto} to detect the CI. A tag build
+     * has no base branch, so nothing is derived.
+     */
+    @Parameter(property = "pinkypromise.ci")
+    private String ci;
+
+    /**
+     * The rules that map the base branch to the baseline and the allowed level; the first whose {@code branch} matches
+     * wins. Not set: {@code release/{X}.{Y}.x} gives {@code [{X}.{Y},{X}.{Y+1})} and {@code patch}, any other branch
+     * {@code [0,)} and {@code minor}, or {@code major} with a milestone {@code X.0.0}.
+     */
+    @Parameter
+    private List<BranchRule> branchRules = new ArrayList<>();
 
     /**
      * The extra contract sections of the build: one {@code <section>.txt} per section, written by the build (e.g. a
@@ -196,7 +212,7 @@ public class CheckMojo extends AbstractContractFileMojo {
 
     @Override
     protected void run() throws MojoExecutionException, MojoFailureException {
-        applyPolicy();
+        applyBranchRules();
         if (isBlank(baselineVersion) && baseline == null) {
             getLog().info("No baseline set, check skipped: set pinkypromise.baselineVersion to a release or a range "
                 + "such as [0,), or pinkypromise.baseline to a local file.");
@@ -240,18 +256,17 @@ public class CheckMojo extends AbstractContractFileMojo {
     }
 
     /**
-     * Sets {@code baselineVersion} and {@code allowedLevel} from the policy, unless they are set explicitly.
+     * Sets {@code baselineVersion} and {@code allowedLevel} from the branch rules, unless they are set explicitly.
+     * Without {@code baseBranch} and {@code ci}, nothing is derived.
      */
-    private void applyPolicy() throws MojoExecutionException {
-        if (isBlank(policy)) {
-            return;
-        }
-        if (!GITHUB_POLICY.equals(policy.strip().toLowerCase(Locale.ROOT))) {
-            throw new MojoExecutionException("Unknown pinkypromise.policy '" + policy + "'; use " + GITHUB_POLICY);
-        }
-        GitHubPolicy.Derivation derivation;
+    private void applyBranchRules() throws MojoExecutionException {
+        BranchRules.Derivation derivation;
         try {
-            derivation = new GitHubPolicy(releaseBranch).derive(environment, getLog()::warn);
+            BranchRules rules = new BranchRules(branchRules);
+            if (isBlank(baseBranch) && isBlank(ci)) {
+                return;
+            }
+            derivation = rules.derive(Inputs.resolve(baseBranch, milestone, ci, environment, getLog()::warn));
         } catch (IllegalArgumentException e) {
             throw new MojoExecutionException(e.getMessage(), e);
         }
@@ -264,14 +279,14 @@ public class CheckMojo extends AbstractContractFileMojo {
         if (explicitBaseline == null) {
             baselineVersion = derivation.baselineVersion();
         } else {
-            getLog().info("GitHub policy: " + explicitBaseline + " is set, it wins over the derived baseline.");
+            getLog().info(BRANCH_RULES + explicitBaseline + " is set, it wins over the derived baseline.");
         }
         String explicitLevel = !isBlank(allowedLevel) ? "pinkypromise.allowedLevel"
             : isBlank(targetVersion) ? null : "pinkypromise.targetVersion";
         if (explicitLevel == null) {
             allowedLevel = derivation.allowedLevel().label();
         } else {
-            getLog().info("GitHub policy: " + explicitLevel + " is set, it wins over the derived allowed level.");
+            getLog().info(BRANCH_RULES + explicitLevel + " is set, it wins over the derived allowed level.");
         }
     }
 

@@ -111,6 +111,34 @@
     </build>
 
     <profiles>
+        <!-- Custom branch rules. The baselines leave out 1.1.0, the version of this project, which a range resolves from the
+             reactor. -->
+        <profile>
+            <id>branch-rules</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>dev.nichar</groupId>
+                        <artifactId>pinkypromise-maven-plugin</artifactId>
+                        <configuration>
+                            <branchRules>
+                                <branchRule>
+                                    <branch>maintenance-{X}.{Y}</branch>
+                                    <baseline>[{X}.{Y},{X}.{Y+1})</baseline>
+                                    <allowedLevel>patch</allowedLevel>
+                                </branchRule>
+                                <branchRule>
+                                    <branch>develop</branch>
+                                    <baseline>[0,1.1)</baseline>
+                                    <allowedLevel>minor</allowedLevel>
+                                    <majorMilestone>\d+\.0\.0</majorMilestone>
+                                </branchRule>
+                            </branchRules>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
         <!-- A behavior change already in 1.0.0: it does not count against the 1.0.0 baseline. -->
         <profile>
             <id>behavior-change-in-baseline</id>

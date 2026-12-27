@@ -501,25 +501,70 @@ class PinkypromiseIT {
     }
 
     /**
-     * {@code policy=github} on a pull request into {@code release/1.0.x}: the failsafe configuration in this
-     * project's {@code pom.xml} sets {@code GITHUB_EVENT_NAME} and {@code GITHUB_BASE_REF} for the fixture builds. The
-     * baseline is the latest 1.0 release and only patch changes are allowed, so the added parameter fails.
+     * {@code ci=github} on a pull request into {@code release/1.0.x}: the failsafe configuration in this project's
+     * {@code pom.xml} sets {@code GITHUB_EVENT_NAME} and {@code GITHUB_BASE_REF} for the fixture builds. The default
+     * branch rules give the latest 1.0 release as the baseline and allow only patch changes, so the added parameter
+     * fails.
      */
     @MavenTest
     @Order(11)
     @MavenProjectSources(sources = NEXT_RELEASE)
     @MavenGoal("verify")
-    @SystemProperty(value = "pinkypromise.policy", content = "github")
-    void github_policy_derives_baseline_and_level(final MavenExecutionResult result) {
+    @SystemProperty(value = "pinkypromise.ci", content = "github")
+    void github_ci_derives_baseline_and_level(final MavenExecutionResult result) {
         assertThat(result).isFailure();
 
         assertThat(result).out().info()
-            .contains("GitHub policy: pull request into the release branch release/1.0.x: baseline [1.0,1.1), "
-                + "allowed level patch.", "Baseline: 1.0.0, the highest release in [1.0,1.1).",
+            .contains("Branch rules: base branch release/1.0.x (GITHUB_BASE_REF) matches the rule release/{X}.{Y}.x: "
+                + "baseline [1.0,1.1), allowed level patch.", "Baseline: 1.0.0, the highest release in [1.0,1.1).",
                 "Plugin contract compared with 1.0.0: 1 change(s).");
         assertThat(result).out().error()
             .anyMatch(line -> line.startsWith("[minor] param greet.greeting: added"))
             .contains("Needs a minor release, but the target version allows only patch changes.");
+    }
+
+    /**
+     * Custom {@code <branchRules>} in the POM and an explicit {@code baseBranch}, without any CI:
+     * {@code maintenance-1.0} gives the latest 1.0 release as the baseline and allows only patch changes, so the added
+     * parameter fails.
+     */
+    @MavenTest
+    @Order(20)
+    @MavenProjectSources(sources = NEXT_RELEASE)
+    @MavenGoal("verify")
+    @MavenProfile("branch-rules")
+    @SystemProperty(value = "pinkypromise.baseBranch", content = "maintenance-1.0")
+    void branch_rules_derive_baseline_and_level(final MavenExecutionResult result) {
+        assertThat(result).isFailure();
+
+        assertThat(result).out().info()
+            .contains("Branch rules: base branch maintenance-1.0 (pinkypromise.baseBranch) matches the rule "
+                + "maintenance-{X}.{Y}: baseline [1.0,1.1), allowed level patch.",
+                "Baseline: 1.0.0, the highest release in [1.0,1.1).",
+                "Plugin contract compared with 1.0.0: 1 change(s).");
+        assertThat(result).out().error()
+            .anyMatch(line -> line.startsWith("[minor] param greet.greeting: added"))
+            .contains("Needs a minor release, but the target version allows only patch changes.");
+    }
+
+    /**
+     * The custom rule {@code develop} with its {@code majorMilestone}: a milestone {@code 2.0.0} allows major
+     * changes, so the added parameter passes.
+     */
+    @MavenTest
+    @Order(21)
+    @MavenProjectSources(sources = NEXT_RELEASE)
+    @MavenGoal("verify")
+    @MavenProfile("branch-rules")
+    @SystemProperty(value = "pinkypromise.baseBranch", content = "develop")
+    @SystemProperty(value = "pinkypromise.milestone", content = "2.0.0")
+    void branch_rules_major_milestone_allows_major(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .contains("Branch rules: base branch develop (pinkypromise.baseBranch) matches the rule develop, milestone "
+                + "2.0.0 (pinkypromise.milestone): baseline [0,1.1), allowed level major.",
+                "Baseline: 1.0.0, the highest release in [0,1.1).", "Needs: minor (allowed: major).");
     }
 
     /**

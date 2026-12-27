@@ -43,8 +43,10 @@ mvn process-classes pinkypromise:dump                                           
 | `baseline` | `pinkypromise.baseline` | check | | Local baseline instead: a plugin JAR (its embedded contract when it has one, otherwise its `plugin.xml`), a `plugin.xml` or a contract file. Needs `allowedLevel`. Useful offline. |
 | `targetVersion` | `pinkypromise.targetVersion` | check | project version | Version being released. The allowed level is the step from the baseline (below 1.0.0, a minor step allows major, a patch step minor). Set it when the project version is a CI-friendly placeholder such as `0.0.0-SNAPSHOT`. |
 | `allowedLevel` | `pinkypromise.allowedLevel` | check, compare | | `patch`, `minor` or `major`, instead of `targetVersion`. `compare` without it only reports. |
-| `policy` | `pinkypromise.policy` | check | | `github`: on a GitHub Actions pull request, derive `baselineVersion` and `allowedLevel` from the base branch and the milestone; see [CI setup](ci.md#github-actions). Explicit `baselineVersion`, `baseline`, `allowedLevel` and `targetVersion` win. |
-| `releaseBranch` | `pinkypromise.releaseBranch` | check | `release/X.Y.x` | The release branches of `policy=github`: `X` stands for the major and `Y` for the minor version, every other character is literal. |
+| `baseBranch` | `pinkypromise.baseBranch` | check | | The branch the change goes into: a pull request's target branch, or the pushed branch. The first matching [branch rule](#branch-rules) derives `baselineVersion` and `allowedLevel`. Not set: read from the CI with `ci`. |
+| `milestone` | `pinkypromise.milestone` | check | | The milestone of the change, e.g. `2.0.0`; a rule's `majorMilestone` that matches it allows `major`. Not set: read from the CI with `ci`, where the CI has one. |
+| `ci` | `pinkypromise.ci` | check | | Read `baseBranch` and `milestone` from a CI's environment when they are not set: `github`, `gitlab`, `bitbucket`, `azure`, `jenkins`, or `auto` to detect the CI; see [CI setup](ci.md). |
+| `branchRules` | | check | `release/{X}.{Y}.x` and `*` | The rules that map the base branch to the baseline and the allowed level; see [Branch rules](#branch-rules). |
 | `ignores` | | check | | Accepted changes; see [Ignores](#ignores). |
 | `behaviorChanges` | | check | | Behavior changes the descriptor cannot show; see [Behavior changes](#behavior-changes). |
 | `failOnViolation` | `pinkypromise.failOnViolation` | check, compare | `true` | Fail, or only warn. |
@@ -101,6 +103,45 @@ mvn verify -Dpinkypromise.baselineVersion='[1.1,1.2)' -Dpinkypromise.allowedLeve
 - When the allowed level comes from the target version (no `allowedLevel`), only releases lower than the target count. If the range has releases but none is lower, the check fails, as the target is probably wrong.
 - A range without a release, e.g. before the first release of a line, skips the check.
 - Maven caches remote metadata (daily by default). Run CI with `-U`, so a release published since is seen.
+
+## Branch rules
+
+With `baseBranch`, or `ci` to read it from the CI, `check` derives `baselineVersion` and `allowedLevel` from the branch the change goes into. The first `<branchRule>` whose `branch` matches the base branch wins. Without `<branchRules>` these two apply:
+
+```xml
+<configuration>
+    <branchRules>
+        <branchRule>
+            <branch>release/{X}.{Y}.x</branch>
+            <baseline>[{X}.{Y},{X}.{Y+1})</baseline>   <!-- the latest release of the line -->
+            <allowedLevel>patch</allowedLevel>
+        </branchRule>
+        <branchRule>
+            <branch>*</branch>
+            <baseline>[0,)</baseline>                  <!-- the latest release -->
+            <allowedLevel>minor</allowedLevel>
+            <majorMilestone>\d+\.0\.0</majorMilestone>
+        </branchRule>
+    </branchRules>
+</configuration>
+```
+
+- `branch`: `{X}` and `{Y}` capture a version number (digits), each at most once; `*` matches any characters, `/` included; every other character is literal. Mandatory.
+- `baseline`: a version or a [range](#baseline-range); `{X}`, `{Y}`, `{X+1}` and `{Y+1}` are replaced by the captured numbers (`release/1.9.x` gives `[1.9,1.10)`). Mandatory.
+- `allowedLevel`: `patch`, `minor` or `major`. Mandatory.
+- `majorMilestone`: optional regular expression; a milestone it matches as a whole raises the rule's level to `major`. The milestone is read only for such a rule.
+- Configured rules replace the defaults; keep a `*` rule last for the branches no other rule matches. A rule that is invalid (a missing element, an unknown placeholder, `{Y}` in the baseline without `{Y}` in the branch) fails the build with a message naming it, even when nothing is derived.
+
+`check` logs where the inputs came from, the rule that matched and what it derived:
+
+```
+[INFO] Branch rules: base branch release/1.1.x (GITHUB_BASE_REF) matches the rule release/{X}.{Y}.x: baseline [1.1,1.2), allowed level patch.
+[INFO] Baseline: 1.1.3, the highest release in [1.1,1.2).
+```
+
+- Explicit `baselineVersion` or `baseline` win over the derived baseline, explicit `allowedLevel` or `targetVersion` over the derived level; `check` logs which one won.
+- A base branch that no rule matches derives nothing, and so does a build without a base branch (a tag build, a GitHub event other than a pull request or push); `check` then runs as without the rules, which skips it unless a baseline is set.
+- Without `baseBranch` and `ci` nothing is derived and the CI's environment is not read.
 
 ## Ignores
 
