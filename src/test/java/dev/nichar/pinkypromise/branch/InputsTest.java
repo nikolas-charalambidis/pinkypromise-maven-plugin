@@ -38,7 +38,7 @@ class InputsTest {
     }
 
     private void env(String... pairs) {
-        for (int i = 0; i < pairs.length; i += 2) {
+        for (int i = 0; i + 1 < pairs.length; i += 2) {
             environment.put(pairs[i], pairs[i + 1]);
         }
     }
