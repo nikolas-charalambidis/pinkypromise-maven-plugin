@@ -91,6 +91,16 @@ Walking initializes nothing; reading the defaults does. A bean whose properties 
 
 Like `values`, `property` lines are only in the embedded contract, never in `dump`'s file, and a baseline without them in its schema compares none: `check` reports `property lines` as not comparable. They are compared as parameters are: added minor, removed (or renamed) major, type by the same compatibility rules, default added, removed or changed major; see [Rules](rules.md).
 
+#### Custom configurators
+
+A goal can declare its own configurator (`@Mojo(configurator = "...")`, `<configurator>` in `plugin.xml`), as facepalm's `scan` does with `comma-separated-configurator`. Its converters may read the POM configuration into other types than the parameter types, so the properties walked from the declared types may not be the ones a POM sets, and a change to the real shape goes unnoticed. pinkypromise cannot see which types a converter reads, as they are in the converter's code. So when `embed` or `check` reads the properties of parameter types, it logs one warning per goal that declares a configurator other than Maven's default (`basic`) and has parameters walked as beans (a type of the class path, or a collection or array of one), naming them:
+
+```
+[WARNING] Goal scan uses the custom configurator comma-separated-configurator, so the properties of scan.evaluators, scan.patterns, scan.postProcessing may not match the POM configuration: map the type its converter reads with <configurationTypes>.
+```
+
+A goal whose parameters are all scalars, enums, maps or JDK types is not warned about, and neither is a parameter mapped in `<configurationTypes>` to the type its converter reads. The configurator is not part of the contract: it is not written to any contract file, and changing it is not a change.
+
 #### Defaults of properties
 
 The default of a property is not in `plugin.xml` either: it is a field initializer or constructor code, such as facepalm's `errorThreshold = 80`. Maven creates a bean with its no-arg constructor and sets only the child elements the POM has, so whatever the bean holds after its constructor is the default of every other property, and changing it changes builds that rely on it. So `embed` (and `check`) creates each walked bean once with its no-arg constructor (of any visibility) and writes the initial value of each property as `default`:

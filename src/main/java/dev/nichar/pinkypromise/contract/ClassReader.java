@@ -39,6 +39,12 @@ import java.util.function.Consumer;
  * out. A type that cannot be loaded
  * is reported to the warning sink once and left out, never an error: the rest of the contract is still complete.
  * </p>
+ * <p>
+ * A goal with a custom configurator ({@code @Mojo(configurator = ...)}) may read its configuration into other types
+ * than the parameter types, through its own converters. For each such goal with parameters walked as beans, one warning
+ * names them, as their properties may not match the POM; parameters mapped to the type their converter reads are left
+ * out.
+ * </p>
  */
 public final class ClassReader {
 
@@ -57,6 +63,9 @@ public final class ClassReader {
      */
     public static final Schema SCHEMA = Schema.DESCRIPTOR.with(Kind.PARAM, VALUES).with(Kind.PROPERTY, TYPE)
         .with(Kind.PROPERTY, VALUES).with(Kind.PROPERTY, DEFAULT);
+
+    /** The role hint of Maven's default configurator, which reads the configuration into the parameter types. */
+    public static final String DEFAULT_CONFIGURATOR = "basic";
 
     private ClassReader() {
     }
@@ -95,15 +104,13 @@ public final class ClassReader {
 
     /**
      * Adds the constants of enum-typed parameters and the properties of parameter types to a contract, reading mapped
-     * parameters from the type their converter reads. For a mapped parameter, the constants (when the type is an enum)
-     * and the properties with their defaults come from the mapped type, walked like a declared one; its parameter line
-     * keeps its declared {@code type}.
+     * parameters from the type their converter reads.
      *
      * @param contract the contract read from {@code plugin.xml}
      * @param implementations the Mojo class name by goal ({@link DescriptorReader#implementations}), to read the
      * element types of collection parameters
      * @param configurationTypes the class name by parameter ({@code goal.parameter}) that a custom converter reads the
-     * parameter's configuration into; a nested class as {@code Outer$Inner} or {@code Outer.Inner}
+     * parameter's configuration into
      * @param classes the classes of the plugin and its runtime dependencies
      * @param warnings receives one message per type that cannot be loaded or read
      * @return the contract with {@link #VALUES} on enum-typed parameters, {@link Kind#PROPERTY} lines after their
@@ -116,9 +123,40 @@ public final class ClassReader {
                                 Map<String, String> configurationTypes,
                                 ProjectClasses classes,
                                 Consumer<String> warnings) {
+        return read(contract, implementations, configurationTypes, Map.of(), classes, warnings);
+    }
+
+    /**
+     * Adds the constants of enum-typed parameters and the properties of parameter types to a contract, reading mapped
+     * parameters from the type their converter reads, and warns once per goal with a custom configurator whose
+     * unmapped parameters are walked as beans. For a mapped parameter, the constants (when the type is an enum) and
+     * the properties with their defaults come from the mapped type, walked like a declared one; its parameter line
+     * keeps its declared {@code type}.
+     *
+     * @param contract the contract read from {@code plugin.xml}
+     * @param implementations the Mojo class name by goal ({@link DescriptorReader#implementations}), to read the
+     * element types of collection parameters
+     * @param configurationTypes the class name by parameter ({@code goal.parameter}) that a custom converter reads the
+     * parameter's configuration into; a nested class as {@code Outer$Inner} or {@code Outer.Inner}
+     * @param configurators the configurator role hint by goal ({@link DescriptorReader#configurators})
+     * @param classes the classes of the plugin and its runtime dependencies
+     * @param warnings receives one message per type that cannot be loaded or read, and per goal with a custom
+     * configurator
+     * @return the contract with {@link #VALUES} on enum-typed parameters, {@link Kind#PROPERTY} lines after their
+     * parameters, and the schema {@link #SCHEMA}
+     * @throws IllegalArgumentException when a mapped parameter is not an editable parameter of the contract, or its
+     * type cannot be loaded or is not a class of the class path
+     */
+    public static Contract read(Contract contract,
+                                Map<String, String> implementations,
+                                Map<String, String> configurationTypes,
+                                Map<String, String> configurators,
+                                ProjectClasses classes,
+                                Consumer<String> warnings) {
         Map<String, Class<?>> mapped = mappedTypes(contract, configurationTypes, classes);
         PropertyReader properties = new PropertyReader(classes, implementations, warnings);
         Map<String, String> constantsByType = new HashMap<>();
+        Map<String, List<String>> beansByGoal = new LinkedHashMap<>();
         List<Entry> entries = new ArrayList<>(contract.entries().size());
         for (Entry entry : contract.entries()) {
             String type = entry.get("type");
@@ -146,8 +184,26 @@ public final class ClassReader {
                 entries.add(new Entry(entry.kind(), entry.name(), attributes));
             }
             entries.addAll(mappedType != null ? properties.read(entry, mappedType) : properties.read(entry));
+            String goal = goal(entry.name());
+            if (custom(configurators.get(goal)) && mappedType == null && properties.walks(entry)) {
+                beansByGoal.computeIfAbsent(goal, g -> new ArrayList<>()).add(entry.name());
+            }
         }
+        beansByGoal.forEach((goal, beans) -> warnings.accept("Goal " + goal + " uses the custom configurator "
+            + configurators.get(goal) + ", so the properties of " + String.join(", ", beans) + " may not match the "
+            + "POM configuration: map the type its converter reads with <configurationTypes>."));
         return new Contract(entries, SCHEMA);
+    }
+
+    /** Tells whether a configurator role hint is a custom one: set, and not Maven's default. */
+    private static boolean custom(String configurator) {
+        return configurator != null && !DEFAULT_CONFIGURATOR.equals(configurator);
+    }
+
+    /** Returns the goal of a parameter named {@code goal.parameter}. */
+    private static String goal(String parameter) {
+        int dot = parameter.indexOf('.');
+        return dot > 0 ? parameter.substring(0, dot) : parameter;
     }
 
     /**

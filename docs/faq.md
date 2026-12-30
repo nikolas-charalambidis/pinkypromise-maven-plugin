@@ -19,6 +19,7 @@ As far as we found, no other tool compares a Maven plugin descriptor with a prev
 - **Defaults computed from the environment**: a nested default such as the number of processors or an absolute path differs between machines and is reported as changed; accept it with an `<ignore>` on `<key>default</key>`.
 - **Types that a custom converter reads**: the properties of parameter types are read from the declared type, which a plugin with a custom configurator or converter may not configure at all. Map such a parameter to the type its converter reads with [`configurationTypes`](configuration.md#custom-converters); pinkypromise cannot find that type in the converter's code by itself.
 - **Element types the configurator derives at run time**: a raw collection, a collection subclass, or an element chosen with `implementation="..."` in the POM is not walked; only generic type arguments are.
+- **Types a custom configurator's converters read**: properties are walked from the declared parameter types. A goal with its own `<configurator>` may read the POM into other types; `embed` and `check` warn about its bean-typed parameters, see [Custom configurators](contract-file.md#custom-configurators).
 - **Old descriptors**: only annotation-based descriptors are tested; namespaced (Maven 4) descriptors are read by local element names.
 
 ## Does it find the baseline by itself?
