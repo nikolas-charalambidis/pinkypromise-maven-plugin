@@ -126,11 +126,21 @@ final class PropertyReader {
      * @return the property lines, empty when the type is not walked
      */
     List<Entry> read(Entry param) {
-        List<Entry> lines = new ArrayList<>();
         Type type = parameterType(param);
-        if (type != null) {
-            walk(param.name(), param.name(), type, new HashSet<>(), lines);
-        }
+        return type != null ? read(param, type) : new ArrayList<>();
+    }
+
+    /**
+     * Returns the properties of another type than the parameter's declared one, such as the type a custom converter
+     * reads the parameter's configuration into, walked the same way.
+     *
+     * @param param the parameter line, named {@code goal.parameter}
+     * @param type the type to walk
+     * @return the property lines, empty when the type is not walked
+     */
+    List<Entry> read(Entry param, Type type) {
+        List<Entry> lines = new ArrayList<>();
+        walk(param.name(), param.name(), type, new HashSet<>(), lines);
         return lines;
     }
 

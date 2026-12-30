@@ -25,6 +25,7 @@ src/main/java/dev/nichar/pinkypromise/
   ReportOutput.java          # Logs and writes the Report of check and compare (Markdown, JSON, job summary)
   Ignore.java                # <ignore>: accepted change with a mandatory justification
   BehaviorChange.java        # <behaviorChange>: declared change the descriptor cannot show
+  ConfigurationType.java     # <configurationType>: the type a custom converter reads a parameter into
   contract/                  # The model (Contract, Entry, Kind, Schema), the parser of plugin.xml and of the
                              # embedded contract (DescriptorReader), the committed file format (ContractFormat), and
                              # the parts that need the plugin's classes (ClassReader: enum constants, and

@@ -8,9 +8,11 @@ package dev.nichar.pinkypromise.contract;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -27,6 +29,10 @@ import java.util.function.Consumer;
  * property scan.scoring.errorThreshold type=int default=80
  * </pre>
  *
+ * <p>
+ * A parameter mapped to the type a custom converter reads its configuration into ({@code configurationTypes}) is read
+ * from that type instead: its constants, properties and defaults; its parameter line keeps the declared type.
+ * </p>
  * <p>
  * Reading the defaults creates the beans, which runs their static initializers and constructors; everything else is
  * read without initializing a class. Only types of the class path are read; JDK types, primitives and arrays are left
@@ -84,6 +90,33 @@ public final class ClassReader {
                                 Map<String, String> implementations,
                                 ProjectClasses classes,
                                 Consumer<String> warnings) {
+        return read(contract, implementations, Map.of(), classes, warnings);
+    }
+
+    /**
+     * Adds the constants of enum-typed parameters and the properties of parameter types to a contract, reading mapped
+     * parameters from the type their converter reads. For a mapped parameter, the constants (when the type is an enum)
+     * and the properties with their defaults come from the mapped type, walked like a declared one; its parameter line
+     * keeps its declared {@code type}.
+     *
+     * @param contract the contract read from {@code plugin.xml}
+     * @param implementations the Mojo class name by goal ({@link DescriptorReader#implementations}), to read the
+     * element types of collection parameters
+     * @param configurationTypes the class name by parameter ({@code goal.parameter}) that a custom converter reads the
+     * parameter's configuration into; a nested class as {@code Outer$Inner} or {@code Outer.Inner}
+     * @param classes the classes of the plugin and its runtime dependencies
+     * @param warnings receives one message per type that cannot be loaded or read
+     * @return the contract with {@link #VALUES} on enum-typed parameters, {@link Kind#PROPERTY} lines after their
+     * parameters, and the schema {@link #SCHEMA}
+     * @throws IllegalArgumentException when a mapped parameter is not an editable parameter of the contract, or its
+     * type cannot be loaded or is not a class of the class path
+     */
+    public static Contract read(Contract contract,
+                                Map<String, String> implementations,
+                                Map<String, String> configurationTypes,
+                                ProjectClasses classes,
+                                Consumer<String> warnings) {
+        Map<String, Class<?>> mapped = mappedTypes(contract, configurationTypes, classes);
         PropertyReader properties = new PropertyReader(classes, implementations, warnings);
         Map<String, String> constantsByType = new HashMap<>();
         List<Entry> entries = new ArrayList<>(contract.entries().size());
@@ -93,11 +126,18 @@ public final class ClassReader {
                 entries.add(entry);
                 continue;
             }
-            // Not computeIfAbsent: a type without constants maps to null, and is still loaded (and warned about) once.
-            if (loadable(type) && !constantsByType.containsKey(type)) {
-                constantsByType.put(type, constants(type, entry.name(), classes, warnings));
+            Class<?> mappedType = mapped.get(entry.name());
+            String constants;
+            if (mappedType != null) {
+                constants = constants(mappedType, entry.name(), warnings);
+            } else {
+                // Not computeIfAbsent: a type without constants maps to null, and is still loaded (and warned about)
+                // once.
+                if (loadable(type) && !constantsByType.containsKey(type)) {
+                    constantsByType.put(type, constants(type, entry.name(), classes, warnings));
+                }
+                constants = constantsByType.get(type);
             }
-            String constants = constantsByType.get(type);
             if (constants == null) {
                 entries.add(entry);
             } else {
@@ -105,9 +145,59 @@ public final class ClassReader {
                 attributes.put(VALUES, constants);
                 entries.add(new Entry(entry.kind(), entry.name(), attributes));
             }
-            entries.addAll(properties.read(entry));
+            entries.addAll(mappedType != null ? properties.read(entry, mappedType) : properties.read(entry));
         }
         return new Contract(entries, SCHEMA);
+    }
+
+    /**
+     * Loads the mapped types by parameter.
+     *
+     * @throws IllegalArgumentException when a parameter is not in the contract, or its type cannot be loaded or is not
+     * a class of the class path
+     */
+    private static Map<String, Class<?>> mappedTypes(Contract contract,
+                                                     Map<String, String> configurationTypes,
+                                                     ProjectClasses classes) {
+        Set<String> parameters = new HashSet<>();
+        contract.entries().stream().filter(entry -> Kind.PARAM.equals(entry.kind()))
+            .forEach(entry -> parameters.add(entry.name()));
+        Map<String, Class<?>> mapped = new HashMap<>();
+        configurationTypes.forEach((parameter, typeName) -> {
+            if (!parameters.contains(parameter)) {
+                throw new IllegalArgumentException("The <configurationType> of '" + parameter + "' names no editable "
+                    + "parameter of this plugin; use goal.parameter, e.g. " + example(parameters));
+            }
+            Class<?> type;
+            try {
+                type = classes.load(typeName);
+            } catch (ClassNotFoundException | LinkageError e) {
+                throw new IllegalArgumentException("Cannot load " + typeName + ", the <configurationType> of '"
+                    + parameter + "': " + e.getClass().getSimpleName() + ": " + e.getMessage(), e);
+            }
+            if (!classes.defines(type)) {
+                throw new IllegalArgumentException("The <configurationType> " + typeName + " of '" + parameter
+                    + "' is not a class of the plugin or its runtime dependencies");
+            }
+            mapped.put(parameter, type);
+        });
+        return mapped;
+    }
+
+    /** Returns the first parameter name in order, as an example, or a placeholder when the plugin has none. */
+    private static String example(Set<String> parameters) {
+        return parameters.stream().sorted().findFirst().orElse("scan.patterns");
+    }
+
+    /** Returns the constants of a mapped type, or {@code null} when it is not an enum or they cannot be read. */
+    private static String constants(Class<?> type, String parameter, Consumer<String> warnings) {
+        try {
+            return constants(type);
+        } catch (LinkageError e) {
+            warnings.accept("Cannot read the constants of " + type.getTypeName() + ", the configuration type of "
+                + parameter + ", so they are not in the contract: " + e);
+            return null;
+        }
     }
 
     /**

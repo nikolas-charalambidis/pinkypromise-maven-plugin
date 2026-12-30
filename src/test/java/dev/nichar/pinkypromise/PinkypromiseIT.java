@@ -47,7 +47,8 @@ import org.junit.jupiter.api.TestMethodOrder;
  * {@link #extra_sections_are_compared}, and {@link #nested_release_is_installed} version 1.0.0 of the
  * {@code nested_next_release} plugin, for {@link #nested_properties_are_compared}, and
  * {@link #defaults_release_is_installed} version 1.0.0 of the {@code defaults_next_release} plugin, for
- * {@link #nested_defaults_are_compared}.
+ * {@link #nested_defaults_are_compared}, and {@link #configuration_types_release_is_installed} version 1.0.0 of the
+ * {@code configuration_types_next_release} plugin, for {@link #configuration_types_are_compared}.
  * <p>
  * Most tests build the shared {@code greeter} fixture with different {@code -D} properties and profiles: version
  * 1.1.0 of a plugin, with local baseline contracts of 1.0.0 in {@code baselines/}.
@@ -93,6 +94,13 @@ class PinkypromiseIT {
      * of a property of a parameter's type.
      */
     private static final String DEFAULTS_NEXT_RELEASE = "dev/nichar/pinkypromise/PinkypromiseIT/defaults_next_release";
+
+    /**
+     * Release 1.1.0 of the plugin {@code configuration_types_release_is_installed} installs as 1.0.0, with a renamed
+     * and an added property of the type a converter reads a parameter into.
+     */
+    private static final String CONFIGURATION_TYPES_NEXT_RELEASE = "dev/nichar/pinkypromise/PinkypromiseIT/"
+        + "configuration_types_next_release";
 
     /** The warning for the bean of the {@code defaults_*} plugins without a no-arg constructor. */
     private static final String NO_ARG_CONSTRUCTOR_WARNING = "Cannot create dev.nichar.it.PostProcessorConfig with "
@@ -810,6 +818,76 @@ class PinkypromiseIT {
         assertThat(result).out().warn().contains(NO_ARG_CONSTRUCTOR_WARNING);
         Assertions.assertThat(embeddedContract(project(result).resolve("target/defaults-maven-plugin-1.1.0.jar")))
             .contains("property scan.scoring.errorThreshold type=int default=70");
+    }
+
+    /**
+     * Installs release 1.0.0 of a plugin whose converter reads a parameter into another type than the declared one,
+     * with its contract embedded: {@code configurationTypes} maps the parameter to that type, whose properties are in
+     * the contract, for {@link #configuration_types_are_compared}.
+     */
+    @MavenTest
+    @Order(22)
+    @MavenGoal("install")
+    void configuration_types_release_is_installed(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().warn().noneMatch(line -> line.startsWith("Cannot ") || line.startsWith("The "
+            + "properties of "));
+        final var jar = result.getMavenProjectResult().getTargetCacheDirectory()
+            .resolve("dev/nichar/it/configuration-types-maven-plugin/1.0.0/configuration-types-maven-plugin-1.0.0.jar");
+        Assertions.assertThat(withoutComments(embeddedContract(jar))).containsSequence(
+            "param scan.patterns type=dev.nichar.it.PatternConfig required=false",
+            "property scan.patterns.disabledPatterns type=java.util.Set",
+            "property scan.patterns.overrides type=java.util.List",
+            "property scan.patterns.overrides.confidence type=java.lang.Integer",
+            "property scan.patterns.overrides.multiLine type=boolean default=false",
+            "property scan.patterns.overrides.name type=java.lang.String",
+            "property scan.patterns.overrides.regex type=java.lang.String",
+            "property scan.patterns.overrides.risk type=java.lang.Integer");
+    }
+
+    /**
+     * Release 1.1.0 compared with the contract embedded in 1.0.0, both read through the mapping: a renamed property of
+     * the type the converter reads is major (removed), an added one minor.
+     */
+    @MavenTest
+    @Order(23)
+    @MavenProjectSources(sources = CONFIGURATION_TYPES_NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "1.0.0")
+    void configuration_types_are_compared(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isFailure();
+
+        assertThat(result).out().error()
+            .contains("[major] property scan.patterns.overrides.multiLine: removed (removed; builds that use it fail)",
+                MAJOR_VERDICT);
+        assertThat(result).out().info()
+            .contains("Plugin contract compared with 1.0.0: 3 change(s).",
+                "[minor] property scan.patterns.overrides.description: added (new property)",
+                "[minor] property scan.patterns.overrides.multiline: added (new property)")
+            .noneMatch(line -> line.startsWith("Not comparable"));
+        Assertions.assertThat(embeddedContract(project(result)
+            .resolve("target/configuration-types-maven-plugin-1.1.0.jar")))
+            .contains("param scan.patterns type=dev.nichar.it.PatternConfig required=false",
+                "property scan.patterns.overrides.description type=java.lang.String");
+    }
+
+    /**
+     * Without {@code configurationTypes}, the properties of the declared type are read: it has final fields only, so
+     * the properties the converter reads are not in the contract.
+     */
+    @MavenTest
+    @MavenProjectSources(sources = CONFIGURATION_TYPES_NEXT_RELEASE)
+    @MavenGoal("package")
+    @SystemProperty(value = "noConfigurationTypes", content = "true")
+    void configuration_types_unmapped_parameter_has_no_properties(final MavenExecutionResult result)
+            throws IOException {
+        assertThat(result).isSuccessful();
+
+        Assertions.assertThat(withoutComments(embeddedContract(project(result)
+            .resolve("target/configuration-types-maven-plugin-1.1.0.jar"))))
+            .contains("param scan.patterns type=dev.nichar.it.PatternConfig required=false")
+            .noneMatch(line -> line.startsWith("property scan.patterns."));
     }
 
     /**

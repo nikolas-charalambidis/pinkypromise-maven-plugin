@@ -49,6 +49,7 @@ mvn process-classes pinkypromise:dump                                           
 | `branchRules` | | check | `release/{X}.{Y}.x` and `*` | The rules that map the base branch to the baseline and the allowed level; see [Branch rules](#branch-rules). |
 | `ignores` | | check | | Accepted changes; see [Ignores](#ignores). |
 | `behaviorChanges` | | check | | Behavior changes the descriptor cannot show; see [Behavior changes](#behavior-changes). |
+| `configurationTypes` | | check, embed | | The types that custom converters read parameters into, whose properties are read instead of those of the declared types; see [Custom converters](#custom-converters). |
 | `failOnViolation` | `pinkypromise.failOnViolation` | check, compare | `true` | Fail, or only warn. |
 | `outputDirectory` | `pinkypromise.outputDirectory` | check, compare | `${project.build.directory}`; `compare`: `target` in the directory Maven runs in | Where `pinkypromise-report.md` and `pinkypromise-report.json` go. |
 | `githubSummary` | `pinkypromise.githubSummary` | check, compare | `true` | Append the Markdown report to `$GITHUB_STEP_SUMMARY` when set. |
@@ -59,7 +60,7 @@ mvn process-classes pinkypromise:dump                                           
 | `newContract` | `pinkypromise.new` | compare | | The new contract, e.g. of a pull request, in the same forms. Required. |
 | `skip` | `pinkypromise.skip` | all | `false` | Skip. |
 
-`embed` takes only `skip`; it always writes to `${project.build.outputDirectory}/META-INF/pinkypromise/plugin-contract.txt`, where `check` looks for it.
+`embed` takes only `configurationTypes` and `skip`; it always writes to `${project.build.outputDirectory}/META-INF/pinkypromise/plugin-contract.txt`, where `check` looks for it.
 
 `allowedLevel` and `targetVersion` are mutually exclusive. With a local `baseline` the baseline version is unknown, so `allowedLevel` is required.
 
@@ -185,6 +186,39 @@ An accepted change, for example a default changed on purpose. Ignored changes ar
 It counts like a detected change as long as the baseline is older than `since`, so it can stay in the POM after the release. With a local `baseline` file the baseline version is unknown, so every declaration counts. `subject`, `since` and `description` are mandatory; an unknown subject warns.
 
 **Test it.** Declarations depend on the author noticing. Integration tests that assert the exact outcome per parameter value (exit code, files written, log lines), e.g. with [itf](https://github.com/khmarbaise/maven-it-extension), catch the change the author did not notice: the test breaks, and updating it is the moment to add the `<behaviorChange>`.
+
+## Custom converters
+
+The [properties of parameter types](contract-file.md#properties-of-parameter-types) are read from the declared type of each parameter. A plugin with a custom configurator or converter may read the POM configuration of a parameter into another type: facepalm's `PatternConfigConverter` reads `<patterns>` into its nested class `PatternConfigConverter.Configuration`, while the parameter's type `PatternConfig` has final fields only. The contract then stops at `property scan.patterns.overrides type=java.util.List`, and renaming a property users set (such as `regex`) is not reported. pinkypromise cannot find that type itself, as it is chosen in the converter's code; name it with a `<configurationType>`, on the plugin so that `embed` and `check` build the same contract:
+
+```xml
+<plugin>
+    <groupId>dev.nichar</groupId>
+    <artifactId>pinkypromise-maven-plugin</artifactId>
+    <configuration>
+        <configurationTypes>
+            <configurationType>
+                <parameter>scan.patterns</parameter>
+                <type>dev.nichar.facepalm.configurator.PatternConfigConverter$Configuration</type>
+            </configurationType>
+        </configurationTypes>
+    </configuration>
+    <executions>
+        <execution>
+            <goals>
+                <goal>embed</goal>
+                <goal>check</goal>
+            </goals>
+        </execution>
+    </executions>
+</plugin>
+```
+
+- `parameter`: an editable parameter of the plugin, as `goal.parameter`. Map each goal's parameter separately.
+- `type`: a class of the plugin or its runtime dependencies; a nested class as its binary name `Outer$Inner` or as `Outer.Inner`.
+- The mapped type is walked exactly like a declared one: its properties, the constants of its enums, and its defaults (from its no-arg constructor) are in the contract, with the same depth limit and cycle handling. If the mapped type is itself an enum, its constants are the parameter's `values`.
+- The `param` line keeps its declared `type`, so a mapping changes only the `property` lines (and `values`). Adding a mapping to a plugin whose baseline was embedded without it reports the new properties as added (minor) and the old ones as removed (major); accept the latter with an [`<ignore>`](#ignores) if the POM shape did not change.
+- A parameter that is not an editable parameter of the plugin, a type that cannot be loaded or is not on the plugin's class path, a mapping without `parameter` or `type`, and a parameter mapped twice fail the build with a message naming it.
 
 ## Reports
 
