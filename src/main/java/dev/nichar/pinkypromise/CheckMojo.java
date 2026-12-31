@@ -87,6 +87,16 @@ public class CheckMojo extends AbstractContractFileMojo {
     private List<String> classpathElements = List.of();
 
     /**
+     * The types that custom converters read parameters into, when they differ from the declared parameter types. The
+     * properties of a mapped parameter, with their constants and defaults, are read from its {@code type} instead of
+     * the declared one; the parameter line keeps its declared type. Each has a {@code parameter}
+     * ({@code goal.parameter}, an editable parameter of the plugin) and a {@code type} (a class of the plugin or its
+     * runtime dependencies, a nested class as {@code Outer$Inner} or {@code Outer.Inner}).
+     */
+    @Parameter
+    private List<ConfigurationType> configurationTypes = new ArrayList<>();
+
+    /**
      * The released version to compare with, resolved as {@code groupId:artifactId:jar:version} from the repositories.
      * A version range such as {@code [1.1,1.2)} or {@code [0,)} selects the highest release in it: versions with a
      * qualifier ({@code -SNAPSHOT}, {@code -rc1}) are left out, and so are versions not lower than the target version
@@ -221,6 +231,7 @@ public class CheckMojo extends AbstractContractFileMojo {
         try {
             ignores.forEach(Ignore::validate);
             behaviorChanges.forEach(BehaviorChange::validate);
+            ConfigurationType.byParameter(configurationTypes);
         } catch (IllegalArgumentException e) {
             throw new MojoExecutionException(e.getMessage(), e);
         }
@@ -232,7 +243,7 @@ public class CheckMojo extends AbstractContractFileMojo {
         }
         Level allowed = allowed(version);
         Contract old = baselineContract(version);
-        Contract current = withSections(currentContract(classpathElements));
+        Contract current = withSections(currentContract(classpathElements, configurationTypes));
         logSections(old, current);
         List<Change> changes = new ArrayList<>(ContractComparator.compare(old, current, ignores));
         warnUnusedIgnores(changes);

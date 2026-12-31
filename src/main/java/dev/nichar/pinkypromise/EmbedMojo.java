@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
@@ -41,9 +42,19 @@ public class EmbedMojo extends AbstractContractMojo {
     @Parameter(defaultValue = "${project.runtimeClasspathElements}", readonly = true, required = true)
     private List<String> classpathElements = List.of();
 
+    /**
+     * The types that custom converters read parameters into, when they differ from the declared parameter types. The
+     * properties of a mapped parameter, with their constants and defaults, are read from its {@code type} instead of
+     * the declared one; the parameter line keeps its declared type. Each has a {@code parameter}
+     * ({@code goal.parameter}, an editable parameter of the plugin) and a {@code type} (a class of the plugin or its
+     * runtime dependencies, a nested class as {@code Outer$Inner} or {@code Outer.Inner}).
+     */
+    @Parameter
+    private List<ConfigurationType> configurationTypes = new ArrayList<>();
+
     @Override
     protected void run() throws MojoExecutionException {
-        Contract contract = currentContract(classpathElements);
+        Contract contract = currentContract(classpathElements, configurationTypes);
         String artifactId = project != null ? project.getArtifactId() : "the plugin";
         String content = "# Plugin contract of " + artifactId + ", embedded by pinkypromise:embed. Do not edit.\n"
             + contract.schema().format() + ContractFormat.format(contract);

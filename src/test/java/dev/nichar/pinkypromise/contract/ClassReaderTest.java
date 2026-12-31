@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -142,6 +143,104 @@ class ClassReaderTest {
             assertThatThrownBy(() -> empty.load("org.apache.maven.plugin.Mojo"))
                 .isInstanceOf(ClassNotFoundException.class);
         }
+    }
+
+    /** The prefix of the converter fixture types. */
+    private static final String CONVERTER = ConverterFixtures.class.getName() + "$";
+
+    /** A contract with the parameter {@code scan.patterns} of the declared type {@code Patterns}. */
+    private static final String PATTERNS = "plugin demo goalPrefix=demo\ngoal scan phase=verify\n"
+        + "param scan.patterns type=" + CONVERTER + "Patterns required=false\n";
+
+    private String readMapped(String contract, Map<String, String> configurationTypes) {
+        return ContractFormat.format(ClassReader.read(ContractFormat.parse(contract), Map.of(), configurationTypes,
+            classes, warnings::add));
+    }
+
+    @Test
+    void declaredTypeWithFinalFieldsOnlyHasNoProperties() {
+        assertThat(readMapped(PATTERNS, Map.of())).isEqualTo(PATTERNS);
+        assertThat(warnings).isEmpty();
+    }
+
+    @Test
+    void mappedParameterIsWalkedFromItsConfigurationType() {
+        String expected = PATTERNS
+            + "property scan.patterns.disabledPatterns type=java.util.Set\n"
+            + "property scan.patterns.minLength type=int default=8\n"
+            + "property scan.patterns.overrides type=java.util.List\n"
+            + "property scan.patterns.overrides.multiLine type=boolean default=false\n"
+            + "property scan.patterns.overrides.name type=java.lang.String\n"
+            + "property scan.patterns.overrides.regex type=java.lang.String\n"
+            + "property scan.patterns.strategy type=dev.nichar.pinkypromise.contract.ScoringStrategy "
+            + "values=AVERAGE,GATEKEEPER,WEIGHTED_QUADRATIC\n";
+
+        // The binary name of the nested class and its name with dots read the same type.
+        assertThat(readMapped(PATTERNS, Map.of("scan.patterns", CONVERTER + "PatternsConverter$Configuration")))
+            .isEqualTo(expected);
+        assertThat(readMapped(PATTERNS, Map.of("scan.patterns", (CONVERTER + "PatternsConverter.Configuration")
+            .replace('$', '.')))).isEqualTo(expected);
+        assertThat(warnings).isEmpty();
+    }
+
+    @Test
+    void mappedEnumGivesTheParameterItsConstantsAndKeepsTheDeclaredType() {
+        String contract = "plugin demo goalPrefix=demo\ngoal scan phase=verify\n" + param("java.lang.String");
+
+        assertThat(readMapped(contract, Map.of("scan.scoringStrategy", ScoringStrategy.class.getName())))
+            .isEqualTo(contract.replace("property=scoring.strategy\n",
+                "property=scoring.strategy values=AVERAGE,GATEKEEPER,WEIGHTED_QUADRATIC\n"));
+    }
+
+    @Test
+    void mappedTypeWithoutNoArgConstructorHasNoDefaults() {
+        assertThat(readMapped(PATTERNS, Map.of("scan.patterns", CONVERTER + "NoDefaults")))
+            .isEqualTo(PATTERNS + "property scan.patterns.threshold type=int\n");
+        assertThat(warnings).singleElement().asString().startsWith("Cannot create " + CONVERTER + "NoDefaults");
+    }
+
+    @Test
+    void mappedEnumWhoseConstantsCannotBeReadWarns() throws IOException {
+        Path copy = Files.createDirectories(dir.resolve("classes/dev/nichar/pinkypromise/contract"));
+        Path source = TEST_CLASSES.resolve("dev/nichar/pinkypromise/contract");
+        Files.copy(source.resolve("BrokenEnum.class"), copy.resolve("BrokenEnum.class"));
+        String contract = "plugin demo goalPrefix=demo\ngoal scan phase=verify\n" + param("java.lang.String");
+
+        try (ProjectClasses broken = new ProjectClasses(List.of(dir.resolve("classes")))) {
+            Contract read = ClassReader.read(ContractFormat.parse(contract), Map.of(),
+                Map.of("scan.scoringStrategy", BrokenEnum.class.getName()), broken, warnings::add);
+
+            assertThat(ContractFormat.format(read)).isEqualTo(contract);
+        }
+        assertThat(warnings).singleElement().asString().startsWith("Cannot read the constants of "
+            + BrokenEnum.class.getName() + ", the configuration type of scan.scoringStrategy");
+    }
+
+    @Test
+    void mappingOfAnUnknownParameterFails() {
+        Map<String, String> unknown = Map.of("scan.pattern", CONVERTER + "PatternsConverter$Configuration");
+
+        assertThatThrownBy(() -> readMapped(PATTERNS, unknown)).isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("The <configurationType> of 'scan.pattern' names no editable parameter of this plugin; use "
+                + "goal.parameter, e.g. scan.patterns");
+        assertThatThrownBy(() -> readMapped("plugin demo goalPrefix=demo\n", unknown))
+            .hasMessageEndingWith("e.g. scan.patterns");
+    }
+
+    @Test
+    void mappingToATypeThatCannotBeLoadedFails() {
+        assertThatThrownBy(() -> readMapped(PATTERNS, Map.of("scan.patterns", "com.example.Missing")))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageStartingWith("Cannot load com.example.Missing, the <configurationType> of 'scan.patterns': "
+                + "ClassNotFoundException");
+    }
+
+    @Test
+    void mappingToAJdkTypeFails() {
+        assertThatThrownBy(() -> readMapped(PATTERNS, Map.of("scan.patterns", "java.util.ArrayList")))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("The <configurationType> java.util.ArrayList of 'scan.patterns' is not a class of the plugin "
+                + "or its runtime dependencies");
     }
 
     /** A nested enum parameter type. */

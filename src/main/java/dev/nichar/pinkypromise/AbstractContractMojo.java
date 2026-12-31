@@ -15,6 +15,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.Mojo;
 import org.apache.maven.plugin.MojoExecutionException;
@@ -87,16 +88,28 @@ abstract class AbstractContractMojo extends AbstractMojo {
      * {@code requiresDependencyResolution = runtime}.
      *
      * @param classpath the project's runtime class path elements: its classes and runtime dependencies
+     * @param configurationTypes the types custom converters read parameters into, whose properties are walked instead
+     * of those of the declared types
      * @return the contract, with the schema {@link ClassReader#SCHEMA}
-     * @throws MojoExecutionException when the descriptor is missing or unreadable
+     * @throws MojoExecutionException when the descriptor is missing or unreadable, or a {@code <configurationType>} is
+     * invalid: incomplete, a duplicate, of an unknown parameter, or of a type that cannot be loaded
      */
-    protected Contract currentContract(List<String> classpath) throws MojoExecutionException {
+    protected Contract currentContract(List<String> classpath, List<ConfigurationType> configurationTypes)
+            throws MojoExecutionException {
+        Map<String, String> mapped;
+        try {
+            mapped = ConfigurationType.byParameter(configurationTypes);
+        } catch (IllegalArgumentException e) {
+            throw new MojoExecutionException(e.getMessage(), e);
+        }
         Contract contract = currentContract();
         // Maven's API is provided, so not on the runtime class path; Mojo classes need it to load.
         try (InputStream in = Files.newInputStream(descriptor.toPath());
                 ProjectClasses classes = new ProjectClasses(classpath.stream().map(Path::of).toList(),
                     Mojo.class.getClassLoader())) {
-            return ClassReader.read(contract, DescriptorReader.implementations(in), classes, getLog()::warn);
+            return ClassReader.read(contract, DescriptorReader.implementations(in), mapped, classes, getLog()::warn);
+        } catch (IllegalArgumentException e) {
+            throw new MojoExecutionException(e.getMessage(), e);
         } catch (IOException e) {
             throw new MojoExecutionException("Cannot load the classes of " + classpath + ": " + e.getMessage(), e);
         }

@@ -239,6 +239,30 @@ class CheckMojoTest {
     }
 
     @Test
+    void comparesThePropertiesOfTheTypeAParameterIsMappedTo() throws Exception {
+        set(mojo, "classpathElements", MojoHarness.testClasspath());
+        set(mojo, "configurationTypes", List.of(new ConfigurationType("run.greeting",
+            "dev.nichar.pinkypromise.contract.ConverterFixtures$PatternsConverter.Configuration")));
+        localBaseline(ClassReader.SCHEMA.format() + MojoHarness.CONTRACT.replace("default=Hello\n",
+            "default=Hello\nproperty run.greeting.maxLength type=int\n"), "minor");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoFailureException.class);
+
+        assertThat(harness.lines("error")).contains("[major] property run.greeting.maxLength: removed (removed; "
+            + "builds that use it fail)");
+        assertThat(harness.lines("info")).contains("[minor] property run.greeting.minLength: added (new property)");
+    }
+
+    @Test
+    void invalidConfigurationTypeIsAnError() {
+        set(mojo, "baselineVersion", "1.0.0");
+        set(mojo, "configurationTypes", List.of(new ConfigurationType("run.greeting", " ")));
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessage("The <configurationType> of 'run.greeting' needs a <type>: the class its converter reads");
+    }
+
+    @Test
     void behaviorChangeCountsWithALocalBaseline() throws IOException {
         localBaseline(COMPATIBLE, "minor");
         set(mojo, "behaviorChanges", List.of(new BehaviorChange("run.name", "1.1.0", "major", "Upper case.")));

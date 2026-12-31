@@ -85,6 +85,8 @@ What is walked:
 - Not a `Map` or `Properties`: their child elements are free keys with text values.
 - A type already being walked (a cycle, such as a tree node with a list of nodes) is not walked again. The walk stops 8 levels below the parameter, with a warning.
 
+A plugin whose custom converter reads a parameter into another type than the declared one (facepalm's `PatternConfigConverter.Configuration` for `scan.patterns`) maps the parameter to that type with [`configurationTypes`](configuration.md#custom-converters); its properties are then walked from the mapped type, while the `param` line keeps the declared type.
+
 Walking initializes nothing; reading the defaults does. A bean whose properties cannot be read (e.g. a field needs a `provided` dependency) is warned about once and has no property lines; the build does not fail.
 
 Like `values`, `property` lines are only in the embedded contract, never in `dump`'s file, and a baseline without them in its schema compares none: `check` reports `property lines` as not comparable. They are compared as parameters are: added minor, removed (or renamed) major, type by the same compatibility rules, default added, removed or changed major; see [Rules](rules.md).
