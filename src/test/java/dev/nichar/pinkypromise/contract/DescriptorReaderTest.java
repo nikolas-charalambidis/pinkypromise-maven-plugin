@@ -56,6 +56,18 @@ class DescriptorReaderTest {
     }
 
     @Test
+    void readsTheConfiguratorOfEachGoalThatDeclaresOne() throws IOException {
+        try (InputStream in = getClass().getResourceAsStream("/facepalm/plugin.xml")) {
+            assertThat(DescriptorReader.configurators(in)).containsExactly(
+                Map.entry("scan", "comma-separated-configurator"));
+        }
+        String emptyConfigurator = "<plugin><mojos><mojo><goal>run</goal><configurator> </configurator></mojo>"
+            + "</mojos></plugin>";
+        assertThat(DescriptorReader.configurators(new ByteArrayInputStream(emptyConfigurator
+            .getBytes(StandardCharsets.UTF_8)))).isEmpty();
+    }
+
+    @Test
     void readsGoalsAndEditableParameters() throws IOException {
         Contract contract = read(
             """

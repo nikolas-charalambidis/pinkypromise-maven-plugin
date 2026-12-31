@@ -145,6 +145,18 @@ final class PropertyReader {
     }
 
     /**
+     * Tells whether the type of a parameter is walked as a bean: a class of the class path, or a collection or array of
+     * one. Its properties are what a POM sets, unless a custom configurator reads the configuration into another type.
+     *
+     * @param param the parameter line, named {@code goal.parameter}
+     * @return {@code true} when {@link #read} walks the type, even if it has no properties
+     */
+    boolean walks(Entry param) {
+        Type type = parameterType(param);
+        return type != null && bean(type) != null;
+    }
+
+    /**
      * Walks the bean a type holds, if any, and adds a line per property.
      *
      * @param param the parameter, {@code goal.parameter}

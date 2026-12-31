@@ -9,6 +9,7 @@ import dev.nichar.pinkypromise.contract.ClassReader;
 import dev.nichar.pinkypromise.contract.Contract;
 import dev.nichar.pinkypromise.contract.DescriptorReader;
 import dev.nichar.pinkypromise.contract.ProjectClasses;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -103,11 +104,19 @@ abstract class AbstractContractMojo extends AbstractMojo {
             throw new MojoExecutionException(e.getMessage(), e);
         }
         Contract contract = currentContract();
+        Map<String, String> implementations;
+        Map<String, String> configurators;
+        try {
+            byte[] xml = Files.readAllBytes(descriptor.toPath());
+            implementations = DescriptorReader.implementations(new ByteArrayInputStream(xml));
+            configurators = DescriptorReader.configurators(new ByteArrayInputStream(xml));
+        } catch (IOException e) {
+            throw new MojoExecutionException("Cannot read " + descriptor + ": " + e.getMessage(), e);
+        }
         // Maven's API is provided, so not on the runtime class path; Mojo classes need it to load.
-        try (InputStream in = Files.newInputStream(descriptor.toPath());
-                ProjectClasses classes = new ProjectClasses(classpath.stream().map(Path::of).toList(),
-                    Mojo.class.getClassLoader())) {
-            return ClassReader.read(contract, DescriptorReader.implementations(in), mapped, classes, getLog()::warn);
+        try (ProjectClasses classes = new ProjectClasses(classpath.stream().map(Path::of).toList(),
+            Mojo.class.getClassLoader())) {
+            return ClassReader.read(contract, implementations, mapped, configurators, classes, getLog()::warn);
         } catch (IllegalArgumentException e) {
             throw new MojoExecutionException(e.getMessage(), e);
         } catch (IOException e) {

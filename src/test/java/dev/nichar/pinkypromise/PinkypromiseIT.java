@@ -891,6 +891,27 @@ class PinkypromiseIT {
     }
 
     /**
+     * Goals with a custom configurator, as facepalm's: {@code embed} warns once about the goal with a parameter of a
+     * bean type, whose properties a converter may read from another type, and not about the goal without one. The
+     * configurator is not part of the contract. Only pinkypromise's own line is asserted, as Maven 4 logs warnings of
+     * its own.
+     */
+    @MavenTest
+    @Order(30)
+    @MavenGoal("process-classes")
+    void custom_configurator_is_warned_about(final MavenExecutionResult result) throws IOException {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().warn()
+            .contains("Goal scan uses the custom configurator comma-separated, so the properties of scan.scoring may "
+                + "not match the POM configuration: map the type its converter reads with <configurationTypes>.")
+            .noneMatch(line -> line.startsWith("Goal report "));
+        Assertions.assertThat(Files.readString(project(result).resolve(
+            "target/classes/META-INF/pinkypromise/plugin-contract.txt")))
+            .contains("property scan.scoring.errorThreshold type=int default=80").doesNotContain("comma-separated");
+    }
+
+    /**
      * A baseline without properties, as a release without an embedded contract: no properties are compared, they are
      * listed once as not comparable.
      */

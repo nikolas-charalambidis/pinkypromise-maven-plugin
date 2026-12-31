@@ -13,8 +13,10 @@ import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -79,6 +81,52 @@ class PropertyReaderTest {
             classes, warnings::add);
         assertThat(read.schema()).isEqualTo(ClassReader.SCHEMA);
         return ContractFormat.format(read).replace("plugin demo goalPrefix=demo\ngoal scan phase=verify\n", "");
+    }
+
+    /** The parameters of goal {@code scan}: two walked as beans, a scalar and a list of strings. */
+    private static final String BEANS_AND_SCALARS = param("customPatterns", "java.util.List") + param("names",
+        "java.util.List") + param("patterns", FIXTURES + "PatternConfig") + param("threads", "int");
+
+    /** The types the parameters of {@link #BEANS_AND_SCALARS} that are walked as beans can be mapped to. */
+    private static final Map<String, String> MAPPABLE = Map.of("scan.patterns", FIXTURES + "PatternConfig",
+        "scan.customPatterns", FIXTURES + "CustomPattern");
+
+    /** Reads the contract of goal {@code scan} of {@code ScanMojo} with a configurator and mapped parameters. */
+    private String readWith(String params, Map<String, String> configurators, Set<String> mapped) {
+        String contract = "goal scan phase=verify\n" + params;
+        Map<String, String> configurationTypes = new HashMap<>();
+        mapped.forEach(parameter -> configurationTypes.put(parameter, MAPPABLE.get(parameter)));
+        return ContractFormat.format(ClassReader.read(ContractFormat.parse(contract), Map.of("scan", FIXTURES
+            + "ScanMojo"), configurationTypes, configurators, classes, warnings::add));
+    }
+
+    @Test
+    void customConfiguratorWarnsOncePerGoalAboutItsBeanParameters() {
+        String read = readWith(BEANS_AND_SCALARS, Map.of("scan", "comma-separated"), Set.of());
+
+        assertThat(read).isEqualTo(readWith(BEANS_AND_SCALARS, Map.of(), Set.of())).doesNotContain("comma");
+        assertThat(warnings).singleElement().isEqualTo("Goal scan uses the custom configurator comma-separated, so "
+            + "the properties of scan.customPatterns, scan.patterns may not match the POM configuration: map the type "
+            + "its converter reads with <configurationTypes>.");
+    }
+
+    @Test
+    void customConfiguratorLeavesOutMappedParameters() {
+        readWith(BEANS_AND_SCALARS, Map.of("scan", "comma-separated"), Set.of("scan.patterns"));
+
+        assertThat(warnings).singleElement().asString().contains("the properties of scan.customPatterns may not");
+    }
+
+    @Test
+    void noWarningWithoutCustomConfiguratorBeanParametersOrUnmappedOnes() {
+        readWith(BEANS_AND_SCALARS, Map.of("scan", ClassReader.DEFAULT_CONFIGURATOR), Set.of());
+        readWith(BEANS_AND_SCALARS, Map.of("other", "comma-separated"), Set.of());
+        readWith(param("names", "java.util.List") + param("threads", "int") + param("missing", "com.example.Missing"),
+            Map.of("scan", "comma-separated"), Set.of());
+        readWith(BEANS_AND_SCALARS, Map.of("scan", "comma-separated"), Set.of("scan.customPatterns",
+            "scan.patterns"));
+
+        assertThat(warnings).noneMatch(warning -> warning.startsWith("Goal "));
     }
 
     @Test
