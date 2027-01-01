@@ -19,8 +19,11 @@ import java.util.Locale;
  * @param allowed the highest level the target version allows, or {@code null} when nothing limits it: the report
  * then only tells the level the changes need
  * @param notComparable the kinds of lines and keys only one of the contracts can have, so they were not compared
+ * @param nextVersion the suggested next version, the baseline version raised by the needed level, or {@code null}
+ * when the baseline version is unknown
  */
-public record Report(String baseline, List<Change> changes, Level allowed, List<String> notComparable) {
+public record Report(String baseline, List<Change> changes, Level allowed, List<String> notComparable,
+        String nextVersion) {
 
     /** At most this many changes are listed in the Markdown summary, which GitHub limits in size. */
     static final int MAX_LISTED = 200;
@@ -34,6 +37,18 @@ public record Report(String baseline, List<Change> changes, Level allowed, List<
     }
 
     /**
+     * Creates a report without a suggested next version.
+     *
+     * @param baseline what was compared with, e.g. {@code 1.1.0}
+     * @param changes the changes, ignored ones included
+     * @param allowed the highest level the target version allows, or {@code null} when nothing limits it
+     * @param notComparable the kinds of lines and keys only one of the contracts can have
+     */
+    public Report(String baseline, List<Change> changes, Level allowed, List<String> notComparable) {
+        this(baseline, changes, allowed, notComparable, null);
+    }
+
+    /**
      * Creates a report where everything was compared.
      *
      * @param baseline what was compared with, e.g. {@code 1.1.0}
@@ -41,7 +56,7 @@ public record Report(String baseline, List<Change> changes, Level allowed, List<
      * @param allowed the highest level the target version allows
      */
     public Report(String baseline, List<Change> changes, Level allowed) {
-        this(baseline, changes, allowed, List.of());
+        this(baseline, changes, allowed, List.of(), null);
     }
 
     /**
@@ -105,6 +120,15 @@ public record Report(String baseline, List<Change> changes, Level allowed, List<
     }
 
     /**
+     * Returns the one-line note on the suggested next version.
+     *
+     * @return e.g. {@code Next version: 1.3.0.}, or {@code null} when the baseline version is unknown
+     */
+    public String nextVersionNote() {
+        return nextVersion != null ? "Next version: " + nextVersion + "." : null;
+    }
+
+    /**
      * Renders the report for the console, one line per change.
      *
      * @return the lines
@@ -129,6 +153,9 @@ public record Report(String baseline, List<Change> changes, Level allowed, List<
         out.append("Goals, parameters, `-D` properties, types and defaults, compared with ")
             .append(escape(baseline)).append(".\n\n");
         out.append(violated() ? "**" + verdict() + "**" : verdict()).append("\n");
+        if (nextVersion != null) {
+            out.append('\n').append(escape(nextVersionNote())).append('\n');
+        }
         if (!notComparable.isEmpty()) {
             out.append('\n').append(escape(notComparableNote())).append('\n');
         }
@@ -160,6 +187,9 @@ public record Report(String baseline, List<Change> changes, Level allowed, List<
         out.append("  \"level\": ").append(Json.string(level().label())).append(",\n");
         out.append("  \"allowed\": ").append(Json.string(allowed != null ? allowed.label() : null)).append(",\n");
         out.append("  \"violated\": ").append(violated()).append(",\n");
+        if (nextVersion != null) {
+            out.append("  \"nextVersion\": ").append(Json.string(nextVersion)).append(",\n");
+        }
         out.append("  \"notComparable\": [");
         for (int i = 0; i < notComparable.size(); i++) {
             out.append(i == 0 ? "" : ", ").append(Json.string(notComparable.get(i)));

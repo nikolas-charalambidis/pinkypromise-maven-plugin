@@ -273,7 +273,10 @@ public class CheckMojo extends AbstractContractFileMojo {
         changes.addAll(declaredChanges(old, current, version));
 
         String label = version != null ? version : baseline.getName();
-        Report report = new Report(label, changes, allowed, ContractComparator.notComparable(old, current));
+        String next = version != null
+            ? Versions.nextVersion(version, ContractComparator.level(changes), zeroMajorAllowsBreaking)
+            : null;
+        Report report = new Report(label, changes, allowed, ContractComparator.notComparable(old, current), next);
         ReportOutput.log(getLog(), report);
         ReportOutput.write(report, outputDirectory.toPath(), githubSummary ? environment.apply(GITHUB_STEP_SUMMARY)
             : null);

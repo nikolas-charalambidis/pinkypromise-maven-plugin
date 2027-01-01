@@ -154,12 +154,15 @@ class PinkypromiseIT {
         assertThat(result).out().info()
             .contains("Plugin contract compared with compatible.txt: 1 change(s).")
             .anyMatch(line -> line.startsWith("[minor] param greet.greeting: added"))
-            .contains("Needs: minor (allowed: minor).");
+            .contains("Needs: minor (allowed: minor).")
+            // The version of a local baseline is unknown.
+            .noneMatch(line -> line.startsWith("Next version"));
         assertThat(result).out().error().isEmpty();
         Assertions.assertThat(Files.readString(project(result).resolve("target/pinkypromise-report.md")))
             .contains("Needs: minor (allowed: minor).", "| minor | `param greet.greeting: added` |");
         Assertions.assertThat(Files.readString(project(result).resolve("target/pinkypromise-report.json")))
-            .contains("\"level\": \"minor\"", "\"violated\": false", "\"name\": \"greet.greeting\"");
+            .contains("\"level\": \"minor\"", "\"violated\": false", "\"name\": \"greet.greeting\"")
+            .doesNotContain("nextVersion");
     }
 
     @MavenTest
@@ -200,7 +203,7 @@ class PinkypromiseIT {
 
         assertThat(result).out().info()
             .contains("Baseline 0.1.0 is in initial development (0.y.z): major changes are allowed "
-                + "(pinkypromise.zeroMajorAllowsBreaking).", "Needs: major (allowed: major).")
+                + "(pinkypromise.zeroMajorAllowsBreaking).", "Needs: major (allowed: major).", "Next version: 0.2.0.")
             .anyMatch(line -> line.startsWith("[major] param greet.name: property changed from name to greet.name"));
     }
 
@@ -371,10 +374,12 @@ class PinkypromiseIT {
             .contains("Baseline contract: META-INF/maven/plugin.xml in release-maven-plugin-1.0.0.jar.",
                 "Plugin contract compared with 1.0.0: 1 change(s).")
             .anyMatch(line -> line.startsWith("[minor] param greet.greeting: added"))
-            .contains("Needs: minor (allowed: minor).")
+            .contains("Needs: minor (allowed: minor).", "Next version: 1.1.0.")
             .noneMatch(line -> line.startsWith("Not comparable"));
+        Assertions.assertThat(Files.readString(project(result).resolve("target/pinkypromise-report.md")))
+            .contains("Next version: 1.1.0.");
         Assertions.assertThat(Files.readString(project(result).resolve("target/pinkypromise-report.json")))
-            .contains("\"baseline\": \"1.0.0\"");
+            .contains("\"baseline\": \"1.0.0\"", "\"nextVersion\": \"1.1.0\"");
     }
 
     /**
