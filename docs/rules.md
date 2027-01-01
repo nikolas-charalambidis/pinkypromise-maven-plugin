@@ -16,9 +16,6 @@ The level each difference between the baseline and the current contract needs, f
 | Alias added / removed or changed | minor / major |
 | Enum constant (`values`, [embedded contract](contract-file.md#enum-constants) only) added / removed | minor / major, one change per constant |
 | Enum constants where there were none / none any more (the type became or stopped being an enum, or could not be loaded) | minor / major |
-| Property of a parameter's type (`property` line, [embedded contract](contract-file.md#properties-of-parameter-types) only) added / removed or renamed | minor / major |
-| Property type, enum constants | as for a parameter |
-| Property default ([initial value](contract-file.md#defaults-of-properties) in a bean created with its no-arg constructor) added, removed or changed | major |
 | Deprecated / undeprecated | minor / patch |
 | Default phase changed, aggregator changed, goal prefix changed | major |
 | `requiresProject` false → true / true → false | major / minor |

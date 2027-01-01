@@ -15,7 +15,6 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
@@ -41,30 +40,6 @@ class DescriptorReaderTest {
         String withoutComments = reference.lines().filter(line -> !line.startsWith("#"))
             .map(line -> line + "\n").reduce("", String::concat);
         assertThat(ContractFormat.format(contract)).isEqualTo(withoutComments);
-    }
-
-    @Test
-    void readsTheMojoClassOfEachGoal() throws IOException {
-        try (InputStream in = getClass().getResourceAsStream("/facepalm/plugin.xml")) {
-            assertThat(DescriptorReader.implementations(in)).containsExactly(
-                Map.entry("report", "dev.nichar.facepalm.FacepalmReportMojo"),
-                Map.entry("scan", "dev.nichar.facepalm.FacepalmMojo"));
-        }
-        String withoutImplementation = "<plugin><mojos><mojo><goal>run</goal></mojo></mojos></plugin>";
-        assertThat(DescriptorReader.implementations(new ByteArrayInputStream(withoutImplementation
-            .getBytes(StandardCharsets.UTF_8)))).isEmpty();
-    }
-
-    @Test
-    void readsTheConfiguratorOfEachGoalThatDeclaresOne() throws IOException {
-        try (InputStream in = getClass().getResourceAsStream("/facepalm/plugin.xml")) {
-            assertThat(DescriptorReader.configurators(in)).containsExactly(
-                Map.entry("scan", "comma-separated-configurator"));
-        }
-        String emptyConfigurator = "<plugin><mojos><mojo><goal>run</goal><configurator> </configurator></mojo>"
-            + "</mojos></plugin>";
-        assertThat(DescriptorReader.configurators(new ByteArrayInputStream(emptyConfigurator
-            .getBytes(StandardCharsets.UTF_8)))).isEmpty();
     }
 
     @Test

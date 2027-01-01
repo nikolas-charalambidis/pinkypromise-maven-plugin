@@ -15,7 +15,6 @@ import dev.nichar.pinkypromise.contract.ContractFormat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,95 +77,17 @@ class EmbedMojoTest {
     }
 
     @Test
-    void typeOutsideTheClassPathIsLeftOutWithoutAWarning() throws Exception {
-        // Without class path elements, the enum is only reachable through the fallback to Maven's class loader.
-        Files.writeString(dir.resolve("plugin.xml"), MojoHarness.ENUM_DESCRIPTOR);
-
-        mojo.execute();
-
-        assertThat(Files.readString(embedded)).contains("param run.greeting type=dev.nichar.pinkypromise.contract."
-            + "ScoringStrategy required=false property=demo.greeting default=Hello\n");
-        assertThat(harness.lines("warn")).isEmpty();
-    }
-
-    @Test
-    void embedsThePropertiesOfAListParameterFromItsMojoField() throws Exception {
-        Files.writeString(dir.resolve("plugin.xml"), MojoHarness.DESCRIPTOR
-            .replace("<goal>run</goal>", "<goal>run</goal><implementation>dev.nichar.pinkypromise.contract."
-                + "PropertyFixtures$ScanMojo</implementation>")
-            .replace("<name>greeting</name><type>java.lang.String</type>",
-                "<name>customPatterns</name><type>java.util.List</type>"));
+    void jdkEnumIsLeftOutWithoutAWarning() throws Exception {
+        // The contract does not depend on the JDK that builds the plugin.
+        Files.writeString(dir.resolve("plugin.xml"), MojoHarness.ENUM_DESCRIPTOR
+            .replace("dev.nichar.pinkypromise.contract.ScoringStrategy", "java.util.concurrent.TimeUnit"));
         set(mojo, "classpathElements", MojoHarness.testClasspath());
 
         mojo.execute();
 
-        assertThat(Files.readString(embedded)).contains("# keys property: type values default\n",
-            "param run.customPatterns type=java.util.List required=false\n"
-                + "property run.customPatterns.alternatives type=dev.nichar.pinkypromise.contract.PropertyFixtures"
-                + "$CustomPattern[]\n",
-            "property run.customPatterns.strategy type=dev.nichar.pinkypromise.contract.ScoringStrategy "
-                + "values=AVERAGE,GATEKEEPER,WEIGHTED_QUADRATIC\n");
+        assertThat(Files.readString(embedded)).contains("param run.greeting type=java.util.concurrent.TimeUnit "
+            + "required=false property=demo.greeting default=Hello\n");
         assertThat(harness.lines("warn")).isEmpty();
-    }
-
-    /** The class a converter reads {@code run.greeting} into, in the test fixtures. */
-    private static final String CONFIGURATION = "dev.nichar.pinkypromise.contract.ConverterFixtures"
-        + "$PatternsConverter$Configuration";
-
-    @Test
-    void embedsThePropertiesOfTheTypeAParameterIsMappedTo() throws Exception {
-        set(mojo, "classpathElements", MojoHarness.testClasspath());
-        set(mojo, "configurationTypes", List.of(new ConfigurationType("run.greeting", CONFIGURATION)));
-
-        mojo.execute();
-
-        assertThat(Files.readString(embedded)).contains("param run.greeting type=java.lang.String required=false "
-            + "property=demo.greeting default=Hello\n"
-            + "property run.greeting.disabledPatterns type=java.util.Set\n"
-            + "property run.greeting.minLength type=int default=8\n"
-            + "property run.greeting.overrides type=java.util.List\n"
-            + "property run.greeting.overrides.multiLine type=boolean default=false\n",
-            "param run.name type=java.lang.String required=false property=demo.name default=World\n");
-        assertThat(Files.readString(embedded)).doesNotContain("property run.name.");
-        assertThat(harness.lines("warn")).isEmpty();
-    }
-
-    @Test
-    void mappingOfAnUnknownParameterIsAnError() {
-        set(mojo, "classpathElements", MojoHarness.testClasspath());
-        set(mojo, "configurationTypes", List.of(new ConfigurationType("run.greetings", CONFIGURATION)));
-
-        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
-            .hasMessage("The <configurationType> of 'run.greetings' names no editable parameter of this plugin; use "
-                + "goal.parameter, e.g. run.greeting");
-        assertThat(embedded).doesNotExist();
-    }
-
-    @Test
-    void mappingToATypeThatCannotBeLoadedIsAnError() {
-        set(mojo, "configurationTypes", List.of(new ConfigurationType("run.greeting", "com.example.Missing")));
-
-        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
-            .hasMessageStartingWith("Cannot load com.example.Missing, the <configurationType> of 'run.greeting'");
-    }
-
-    @Test
-    void mappingToATypeOutsideTheClassPathIsAnError() {
-        // Without class path elements, the type is only reachable through the fallback to Maven's class loader.
-        set(mojo, "configurationTypes", List.of(new ConfigurationType("run.greeting", CONFIGURATION)));
-
-        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
-            .hasMessage("The <configurationType> " + CONFIGURATION + " of 'run.greeting' is not a class of the plugin "
-                + "or its runtime dependencies");
-    }
-
-    @Test
-    void parameterMappedTwiceIsAnError() {
-        set(mojo, "configurationTypes", List.of(new ConfigurationType("run.greeting", CONFIGURATION),
-            new ConfigurationType("run.greeting", "a.B")));
-
-        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
-            .hasMessage("The parameter 'run.greeting' has more than one <configurationType>; keep one");
     }
 
     @Test

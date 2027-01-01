@@ -19,7 +19,7 @@ class KindTest {
 
     @Test
     void builtInKindsHaveTheirKeywords() {
-        assertThat(Kind.builtIns()).extracting(Kind::keyword).containsExactly("plugin", "goal", "param", "property");
+        assertThat(Kind.builtIns()).extracting(Kind::keyword).containsExactly("plugin", "goal", "param");
         assertThat(Kind.ofKeyword("goal")).isEqualTo(Kind.GOAL).hasToString("goal");
         assertThat(Kind.GOAL.section()).isFalse();
         assertThat(Kind.isBuiltIn("param")).isTrue();

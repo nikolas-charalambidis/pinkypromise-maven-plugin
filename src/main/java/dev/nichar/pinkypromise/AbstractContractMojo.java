@@ -9,16 +9,13 @@ import dev.nichar.pinkypromise.contract.ClassReader;
 import dev.nichar.pinkypromise.contract.Contract;
 import dev.nichar.pinkypromise.contract.DescriptorReader;
 import dev.nichar.pinkypromise.contract.ProjectClasses;
-import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import org.apache.maven.plugin.AbstractMojo;
-import org.apache.maven.plugin.Mojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -84,41 +81,17 @@ abstract class AbstractContractMojo extends AbstractMojo {
     }
 
     /**
-     * Reads the current contract with the parts that need the plugin's classes, such as the constants of enum
-     * parameters and the properties of parameter types ({@link ClassReader}). The goal needs
-     * {@code requiresDependencyResolution = runtime}.
+     * Reads the current contract with the part that needs the plugin's classes, the constants of enum parameters
+     * ({@link ClassReader}). The goal needs {@code requiresDependencyResolution = runtime}.
      *
      * @param classpath the project's runtime class path elements: its classes and runtime dependencies
-     * @param configurationTypes the types custom converters read parameters into, whose properties are walked instead
-     * of those of the declared types
      * @return the contract, with the schema {@link ClassReader#SCHEMA}
-     * @throws MojoExecutionException when the descriptor is missing or unreadable, or a {@code <configurationType>} is
-     * invalid: incomplete, a duplicate, of an unknown parameter, or of a type that cannot be loaded
+     * @throws MojoExecutionException when the descriptor is missing or unreadable
      */
-    protected Contract currentContract(List<String> classpath, List<ConfigurationType> configurationTypes)
-            throws MojoExecutionException {
-        Map<String, String> mapped;
-        try {
-            mapped = ConfigurationType.byParameter(configurationTypes);
-        } catch (IllegalArgumentException e) {
-            throw new MojoExecutionException(e.getMessage(), e);
-        }
+    protected Contract currentContract(List<String> classpath) throws MojoExecutionException {
         Contract contract = currentContract();
-        Map<String, String> implementations;
-        Map<String, String> configurators;
-        try {
-            byte[] xml = Files.readAllBytes(descriptor.toPath());
-            implementations = DescriptorReader.implementations(new ByteArrayInputStream(xml));
-            configurators = DescriptorReader.configurators(new ByteArrayInputStream(xml));
-        } catch (IOException e) {
-            throw new MojoExecutionException("Cannot read " + descriptor + ": " + e.getMessage(), e);
-        }
-        // Maven's API is provided, so not on the runtime class path; Mojo classes need it to load.
-        try (ProjectClasses classes = new ProjectClasses(classpath.stream().map(Path::of).toList(),
-            Mojo.class.getClassLoader())) {
-            return ClassReader.read(contract, implementations, mapped, configurators, classes, getLog()::warn);
-        } catch (IllegalArgumentException e) {
-            throw new MojoExecutionException(e.getMessage(), e);
+        try (ProjectClasses classes = new ProjectClasses(classpath.stream().map(Path::of).toList())) {
+            return ClassReader.read(contract, classes, getLog()::warn);
         } catch (IOException e) {
             throw new MojoExecutionException("Cannot load the classes of " + classpath + ": " + e.getMessage(), e);
         }
