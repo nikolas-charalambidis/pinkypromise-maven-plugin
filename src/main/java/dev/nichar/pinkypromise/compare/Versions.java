@@ -79,6 +79,28 @@ public final class Versions {
         return triple(version).get(0) == 0;
     }
 
+    /**
+     * Returns the version a release that needs a level should get after the baseline: the numeric {@code X.Y.Z} of the
+     * baseline (qualifiers dropped, missing parts 0) raised by the level.
+     *
+     * @param baseline the released baseline version, e.g. {@code 1.2.3}
+     * @param level the level the changes need
+     * @param zeroMajorAllowsBreaking whether a major change of a baseline in initial development ({@code 0.y.z})
+     * raises the minor number, as {@link #initialDevelopment(String)} lets anything change there
+     * @return e.g. {@code 1.2.4} for none or patch, {@code 1.3.0} for minor, {@code 2.0.0} for major
+     */
+    public static String nextVersion(String baseline, Level level, boolean zeroMajorAllowsBreaking) {
+        List<Integer> base = triple(baseline);
+        int major = base.get(0);
+        int minor = base.get(1);
+        int patch = base.get(2);
+        return switch (level) {
+            case NONE, PATCH -> major + "." + minor + "." + (patch + 1);
+            case MINOR -> major + "." + (minor + 1) + ".0";
+            case MAJOR -> zeroMajorAllowsBreaking && major == 0 ? "0." + (minor + 1) + ".0" : (major + 1) + ".0.0";
+        };
+    }
+
     private static List<Integer> triple(String version) {
         List<Integer> numbers = numbers(version);
         while (numbers.size() < 3) {

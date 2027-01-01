@@ -302,7 +302,8 @@ class CheckMojoTest {
 
         assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.0.0");
         assertThat(harness.lines("info")).contains("Plugin contract compared with 1.0.0: 1 change(s).",
-            "Needs: minor (allowed: minor).");
+            "Needs: minor (allowed: minor).", "Next version: 1.1.0.");
+        assertThat(report("json")).contains("\"nextVersion\": \"1.1.0\"");
         assertThat(harness.lines("warn")).containsExactly(
             "<behaviorChange> of unknown goal or parameter 'other'; use 'plugin', a goal or goal.parameter.");
         assertThat(harness.lines("debug")).anyMatch(line -> line.startsWith("Baseline dev.nichar.it:"))
@@ -736,7 +737,7 @@ class CheckMojoTest {
         mojo.execute();
 
         assertThat(harness.lines("info")).containsOnlyOnce(INITIAL_DEVELOPMENT)
-            .contains("Needs: minor (allowed: major).");
+            .contains("Needs: minor (allowed: major).", "Next version: 0.4.0.");
     }
 
     @Test
@@ -820,8 +821,11 @@ class CheckMojoTest {
 
         mojo.execute();
 
+        // The version of a local baseline is unknown, so there is no next version either.
         assertThat(harness.lines("info")).contains("Needs: minor (allowed: minor).")
-            .noneMatch(line -> line.contains("initial development"));
+            .noneMatch(line -> line.contains("initial development"))
+            .noneMatch(line -> line.startsWith("Next version"));
+        assertThat(report("json")).doesNotContain("nextVersion");
     }
 
     @Test

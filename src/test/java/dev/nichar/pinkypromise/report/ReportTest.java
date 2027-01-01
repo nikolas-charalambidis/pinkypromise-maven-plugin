@@ -39,6 +39,24 @@ class ReportTest {
     }
 
     @Test
+    void nextVersion() {
+        Report report = new Report("1.1.0", List.of(ADDED), Level.MINOR, List.of(), "1.2.0");
+
+        assertThat(report.nextVersionNote()).isEqualTo("Next version: 1.2.0.");
+        assertThat(report.markdown()).contains("Needs: minor (allowed: minor).\n\nNext version: 1.2.0.\n");
+        assertThat(report.json()).contains("\"violated\": false,\n  \"nextVersion\": \"1.2.0\",\n");
+    }
+
+    @Test
+    void unknownNextVersionIsOmitted() {
+        Report report = new Report("old.txt", List.of(ADDED), Level.MINOR);
+
+        assertThat(report.nextVersionNote()).isNull();
+        assertThat(report.markdown()).doesNotContain("Next version");
+        assertThat(report.json()).doesNotContain("nextVersion");
+    }
+
+    @Test
     void ignoredChange() {
         Report report = new Report("1.1.0", List.of(DEFAULT.ignore("On | purpose")), Level.PATCH);
 

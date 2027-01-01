@@ -90,7 +90,7 @@ mvn dev.nichar:pinkypromise-maven-plugin:${pinkypromise.version}:compare \
 ```
 
 - Each file is read by its name, as the local `baseline` of `check`: a `.jar` from its embedded contract when it has one, otherwise from its `META-INF/maven/plugin.xml`; a `.xml` as a plugin descriptor; any other file as a contract file.
-- The reports are those of `check` (see [Reports](#reports)), written to `target/` in the directory Maven runs in. Without `allowedLevel`, the JSON has `"allowed": null` and `"violated": false`, and `level` is the level the change needs.
+- The reports are those of `check` (see [Reports](#reports)), written to `target/` in the directory Maven runs in. Without `allowedLevel`, the JSON has `"allowed": null` and `"violated": false`, and `level` is the level the change needs; it has no `nextVersion`, as the files have no versions.
 - Without `allowedLevel` the goal never fails. With it, it fails when the change needs more, or only warns with `failOnViolation=false`.
 - `<ignore>` and `<behaviorChange>` are not supported: they are configured in the plugin's POM, which `compare` does not read (a workflow that must not build a pull request should not evaluate its POM either). Every change counts, so an ignored change raises the reported level; check it in the `check` report of the build.
 - Keys that only one of the contracts can have are not compared, as in `check`; see [Embedded contract](contract-file.md#embedded-contract).
@@ -209,7 +209,9 @@ To have nested configuration compared, write it from the plugin's own build as a
 
 `check` logs which contract of the baseline it read (`Baseline contract: META-INF/pinkypromise/plugin-contract.txt in ...jar.`), the [extra sections](contract-file.md#extra-sections) it compares (`Extra sections compared: pattern.`), one line per change, and a `Not comparable with ...` line for the keys only one of the contracts can have (see [Embedded contract](contract-file.md#embedded-contract)); it writes `pinkypromise-report.md` and `pinkypromise-report.json` to `outputDirectory`. On GitHub Actions the Markdown report is appended to the job summary.
 
-`compare` logs and writes the same, with `Old contract: ...` and `New contract: ...` instead of the baseline line; it prints no annotations, as its files are not the committed contract file of a checkout.
+After the verdict, `check` suggests the next version: the baseline version raised by the level the changes need, from its numeric `X.Y.Z` (qualifiers dropped, missing parts 0). None or patch gives `X.Y.(Z+1)`, minor `X.(Y+1).0`, major `(X+1).0.0`; below 1.0.0 with `zeroMajorAllowsBreaking`, major gives `0.(Y+1).0`. It is logged (`Next version: 1.3.0.`), written below the verdict in the Markdown report, and as `nextVersion` in the JSON report. With a local `baseline` and no exact `baselineVersion` the baseline version is unknown, so there is no next version: no line and no `nextVersion` field.
+
+`compare` logs and writes the same, with `Old contract: ...` and `New contract: ...` instead of the baseline line, and without a next version, as its two files have no versions; it prints no annotations, as its files are not the committed contract file of a checkout.
 
 On GitHub Actions a violation is also printed as annotations: one for the verdict and one per change that needs more than allowed, at its line of the committed contract file when the line is there, so it shows in the pull request diff. They are errors, or warnings with `failOnViolation=false`. GitHub shows only the first annotations of a step, so the verdict comes first.
 
@@ -222,4 +224,5 @@ On GitHub Actions a violation is also printed as annotations: one for the verdic
 [INFO] Plugin contract compared with 1.1.1: 1 change(s).
 [ERROR] [minor] param scan.failOnScanError: added (new param)
 [ERROR] Needs a minor release, but the target version allows only patch changes.
+[INFO] Next version: 1.2.0.
 ```

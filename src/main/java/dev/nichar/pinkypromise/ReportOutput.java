@@ -32,7 +32,7 @@ final class ReportOutput {
 
     /**
      * Logs the report: a summary line, the note on what was not compared, one line per change (an error when it needs
-     * more than allowed) and the verdict.
+     * more than allowed), the verdict and the suggested next version when it is known.
      *
      * @param log the Mojo's log
      * @param report the report
@@ -56,6 +56,9 @@ final class ReportOutput {
             log.error(report.verdict());
         } else {
             log.info(report.verdict());
+        }
+        if (report.nextVersionNote() != null) {
+            log.info(report.nextVersionNote());
         }
     }
 

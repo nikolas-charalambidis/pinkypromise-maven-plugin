@@ -31,6 +31,22 @@ class VersionsTest {
 
     @ParameterizedTest
     @CsvSource({
+        "1.2.3, NONE, true, 1.2.4",
+        "1.2.3, PATCH, true, 1.2.4",
+        "1.2.3, MINOR, true, 1.3.0",
+        "1.2.3, MAJOR, true, 2.0.0",
+        "1.2, MINOR, true, 1.3.0",
+        "1.2.3-rc1, PATCH, true, 1.2.4",
+        "0.3.1, PATCH, true, 0.3.2",
+        "0.3.1, MINOR, true, 0.4.0",
+        "0.3.1, MAJOR, true, 0.4.0",
+        "0.3.1, MAJOR, false, 1.0.0" })
+    void nextVersion(String baseline, Level level, boolean zeroMajorAllowsBreaking, String expected) {
+        assertThat(Versions.nextVersion(baseline, level, zeroMajorAllowsBreaking)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
         "0.3.1, true", "0.1, true", "0.0.1-SNAPSHOT, true", "1.0.0, false", "10.0.0, false" })
     void initialDevelopment(String version, boolean expected) {
         assertThat(Versions.initialDevelopment(version)).isEqualTo(expected);
