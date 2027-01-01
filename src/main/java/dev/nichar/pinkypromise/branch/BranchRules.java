@@ -31,11 +31,11 @@ public final class BranchRules {
         new BranchRule("release/{X}.{Y}.x", "[{X}.{Y},{X}.{Y+1})", "patch", null),
         new BranchRule("*", "[0,)", "minor", "\\d+\\.0\\.0"));
 
-    /** A placeholder of a branch or a baseline, e.g. {@code {X}} or {@code {Y+1}}, or a {@code *} of a branch. */
+    /** A placeholder of a branch or a baseline, e.g. {@code {X}} or {@code {Z+1}}, or a {@code *} of a branch. */
     private static final Pattern PART = Pattern.compile("\\{[^}]*}|\\*");
 
     /** The placeholders of a baseline, with the captured number they need. */
-    private static final Pattern BASELINE_PLACEHOLDER = Pattern.compile("\\{([XY])(\\+1)?}");
+    private static final Pattern BASELINE_PLACEHOLDER = Pattern.compile("\\{([XYZ])(\\+1)?}");
 
     /** The rules, compiled, in order. */
     private final List<Compiled> rules = new ArrayList<>();
@@ -71,7 +71,7 @@ public final class BranchRules {
             Matcher placeholder = BASELINE_PLACEHOLDER.matcher(part.group());
             if (!placeholder.matches()) {
                 throw new IllegalArgumentException(name + " has the unknown placeholder " + part.group()
-                    + " in its <baseline>; use {X}, {Y}, {X+1} or {Y+1}");
+                    + " in its <baseline>; use {X}, {Y}, {Z}, {X+1}, {Y+1} or {Z+1}");
             }
             if (!captured.contains(placeholder.group(1))) {
                 throw new IllegalArgumentException(name + " uses " + part.group() + " in its <baseline>, but its "
@@ -111,7 +111,8 @@ public final class BranchRules {
     }
 
     /**
-     * Compiles a branch: {@code {X}} and {@code {Y}} capture digits, {@code *} matches any characters, the rest is
+     * Compiles a branch: {@code {X}}, {@code {Y}} and {@code {Z}} capture digits, {@code *} matches any characters, the
+     * rest is
      * literal.
      */
     private static Pattern branchPattern(String branch, String name, Set<String> captured) {
@@ -124,7 +125,7 @@ public final class BranchRules {
             String text = part.group();
             if ("*".equals(text)) {
                 regex.append(".*");
-            } else if ("{X}".equals(text) || "{Y}".equals(text)) {
+            } else if ("{X}".equals(text) || "{Y}".equals(text) || "{Z}".equals(text)) {
                 String group = text.substring(1, 2);
                 if (!captured.add(group)) {
                     throw new IllegalArgumentException(name + " has " + text + " more than once");
@@ -132,7 +133,7 @@ public final class BranchRules {
                 regex.append("(?<").append(group).append(">\\d+)");
             } else {
                 throw new IllegalArgumentException(name + " has the unknown placeholder " + text
-                    + " in its <branch>; use {X} or {Y}");
+                    + " in its <branch>; use {X}, {Y} or {Z}");
             }
         }
         regex.append(Pattern.quote(branch.strip().substring(literal)));
@@ -199,7 +200,7 @@ public final class BranchRules {
      * A compiled rule.
      *
      * @param rule the configured rule
-     * @param branch the branch pattern, with the groups {@code X} and {@code Y} when captured
+     * @param branch the branch pattern, with the groups {@code X}, {@code Y} and {@code Z} when captured
      * @param level the allowed level, or {@code null} when the rule skips the check
      * @param majorMilestone the milestone that allows {@code major}, or {@code null}
      */

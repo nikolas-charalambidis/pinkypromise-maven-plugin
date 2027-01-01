@@ -27,14 +27,16 @@ import java.util.Objects;
 public class BranchRule {
 
     /**
-     * The base branch: {@code {X}} and {@code {Y}} capture a version number (digits), {@code *} matches any characters
+     * The base branch: {@code {X}}, {@code {Y}} and {@code {Z}} capture a version number (digits), {@code *} matches
+     * any characters
      * including {@code /}, every other character is literal. Mandatory.
      */
     private String branch;
 
     /**
-     * The baseline version or range, e.g. {@code [{X}.{Y},{X}.{Y+1})}: {@code {X}}, {@code {Y}}, {@code {X+1}} and
-     * {@code {Y+1}} are replaced by the numbers the branch captured. Mandatory, unless the rule skips the check.
+     * The baseline version or range, e.g. {@code [{X}.{Y},{X}.{Y+1})}: {@code {X}}, {@code {Y}}, {@code {Z}},
+     * {@code {X+1}}, {@code {Y+1}} and {@code {Z+1}} are replaced by the numbers the branch captured. Mandatory, unless
+     * the rule skips the check.
      */
     private String baseline;
 
