@@ -12,7 +12,10 @@ import dev.nichar.pinkypromise.compare.Change;
 import dev.nichar.pinkypromise.compare.ContractComparator;
 import dev.nichar.pinkypromise.compare.Level;
 import dev.nichar.pinkypromise.compare.Versions;
+import dev.nichar.pinkypromise.contract.ClassReader;
 import dev.nichar.pinkypromise.contract.Contract;
+import dev.nichar.pinkypromise.contract.ContractFormat;
+import dev.nichar.pinkypromise.contract.DescriptorReader;
 import dev.nichar.pinkypromise.contract.Kind;
 import dev.nichar.pinkypromise.contract.Sections;
 import dev.nichar.pinkypromise.report.Report;
@@ -76,6 +79,9 @@ public class CheckMojo extends AbstractContractFileMojo {
     /** The prefix of the log lines of the branch rules. */
     private static final String BRANCH_RULES = "Branch rules: ";
 
+    /** The qualifier of a SNAPSHOT version. */
+    private static final String SNAPSHOT = "-SNAPSHOT";
+
     /** The title of the GitHub annotations. */
     private static final String ANNOTATION_TITLE = "Plugin contract";
 
@@ -85,7 +91,7 @@ public class CheckMojo extends AbstractContractFileMojo {
 
     /**
      * The project's classes and runtime dependencies, to read the constants of enum parameters, which a baseline's
-     * embedded contract carries.
+     * embedded contract carries. Not read when {@code pinkypromise:embed} wrote the contract in this build.
      */
     @Parameter(defaultValue = "${project.runtimeClasspathElements}", readonly = true, required = true)
     private List<String> classpathElements = List.of();
@@ -94,7 +100,8 @@ public class CheckMojo extends AbstractContractFileMojo {
      * The released version to compare with, resolved as {@code groupId:artifactId:jar:version} from the repositories.
      * A version range such as {@code [1.1,1.2)} or {@code [0,)} selects the highest release in it: pre-releases
      * ({@code -SNAPSHOT}, {@code -rc1}, {@code .CR1}, see {@code preReleasePattern}) are left out, and so are versions
-     * not lower than the target version when the allowed level comes from it. An empty range, e.g. before the first
+     * not lower than the target version: {@code targetVersion}, or the project version unless it is a SNAPSHOT and
+     * {@code allowedLevel} is set (by the branch rules or explicitly). An empty range, e.g. before the first
      * release of a line, skips the check.
      */
     @Parameter(property = "pinkypromise.baselineVersion")
@@ -266,7 +273,7 @@ public class CheckMojo extends AbstractContractFileMojo {
         }
         Level allowed = allowed(version);
         Contract old = baselineContract(version);
-        Contract current = withSections(currentContract(classpathElements));
+        Contract current = withSections(builtContract());
         logSections(old, current);
         List<Ignore> active = activeIgnores(version);
         List<Change> changes = new ArrayList<>(ContractComparator.compare(old, current, active));
@@ -373,7 +380,7 @@ public class CheckMojo extends AbstractContractFileMojo {
         } catch (VersionRangeResolutionException e) {
             throw new MojoExecutionException("Cannot resolve the versions " + coordinates + ": " + e.getMessage(), e);
         }
-        String target = isBlank(allowedLevel) ? target() : null;
+        String target = ceiling();
         boolean lowerThanTargetOnly = false;
         for (int i = versions.size() - 1; i >= 0; i--) {
             String candidate = versions.get(i).toString();
@@ -389,9 +396,31 @@ public class CheckMojo extends AbstractContractFileMojo {
         }
         if (lowerThanTargetOnly) {
             throw new MojoExecutionException("No release in " + range + " is lower than the target version " + target
-                + "; set pinkypromise.targetVersion (e.g. 1.2.0) or pinkypromise.allowedLevel");
+                + "; " + lowerThanTargetAdvice(target));
         }
         return null;
+    }
+
+    /**
+     * Returns the version that a baseline from a range must be lower than: the target version when it is a release,
+     * so a build of a version that is already released (e.g. a re-run of the release) does not compare with itself.
+     * When the allowed level comes from the step to the target version, that step needs a lower baseline, so the target
+     * version counts even when it is a SNAPSHOT.
+     *
+     * @return the version, or {@code null} for none: a SNAPSHOT project version, e.g. the CI-friendly
+     * {@code 0.0.0-SNAPSHOT}, with {@code allowedLevel} set and no {@code targetVersion}
+     */
+    private String ceiling() {
+        String target = target();
+        return isBlank(allowedLevel) || !isBlank(targetVersion) || !target.endsWith(SNAPSHOT) ? target : null;
+    }
+
+    private String lowerThanTargetAdvice(String target) {
+        if (target.endsWith(SNAPSHOT) && isBlank(targetVersion)) {
+            return "set pinkypromise.targetVersion (e.g. 1.2.0) or pinkypromise.allowedLevel";
+        }
+        return "is " + target + " released already? Raise " + (isBlank(targetVersion) ? "the project version"
+            : "pinkypromise.targetVersion") + ", or set pinkypromise.baselineVersion to a lower release";
     }
 
     private Pattern preReleasePattern() throws MojoExecutionException {
@@ -476,6 +505,60 @@ public class CheckMojo extends AbstractContractFileMojo {
             getLog().debug("Baseline " + coordinates + ": " + file);
         }
         return ContractFiles.read(getLog(), "Baseline", file);
+    }
+
+    /**
+     * Returns the current contract with the part that needs the plugin's classes. When {@code pinkypromise:embed} wrote
+     * it in this build, at least as late as the plugin descriptor, it is reused, so the classes are not read twice and
+     * a type that cannot be loaded is warned about once; otherwise the classes are read.
+     */
+    private Contract builtContract() throws MojoExecutionException {
+        Path embedded = freshEmbeddedContract();
+        if (embedded != null) {
+            try {
+                Contract contract = ContractFormat.parse(Files.readString(embedded, StandardCharsets.UTF_8));
+                if (ClassReader.SCHEMA.equals(contract.schema())) {
+                    getLog().info("Current contract: " + DescriptorReader.EMBEDDED_PATH + ", embedded in this build.");
+                    return contract;
+                }
+                getLog().debug("The embedded contract " + embedded + " has other keys than this version writes; "
+                    + "reading the classes.");
+            } catch (IOException | IllegalArgumentException e) {
+                getLog().debug("Cannot read the embedded contract " + embedded + ", reading the classes: "
+                    + e.getMessage());
+            }
+        }
+        return currentContract(classpathElements);
+    }
+
+    /**
+     * Returns the contract that {@code pinkypromise:embed} wrote to the build output, when it is at least as new as the
+     * plugin descriptor, so it was written from it.
+     *
+     * @return the file, or {@code null} when it is missing or older than the descriptor
+     */
+    private Path freshEmbeddedContract() {
+        String output = project.getBuild().getOutputDirectory();
+        if (output == null || !descriptor.isFile()) {
+            return null;
+        }
+        Path file = Path.of(output).resolve(DescriptorReader.EMBEDDED_PATH);
+        if (!Files.isRegularFile(file)) {
+            getLog().debug("No embedded contract at " + file + "; reading the classes.");
+            return null;
+        }
+        try {
+            if (Files.getLastModifiedTime(file).compareTo(Files.getLastModifiedTime(descriptor.toPath())) < 0) {
+                getLog().debug("The embedded contract " + file + " is older than " + descriptor
+                    + "; reading the classes.");
+                return null;
+            }
+        } catch (IOException e) {
+            getLog().debug("Cannot read the time of " + file + "; reading the classes: " + e.getMessage());
+            return null;
+        }
+        getLog().debug("Reusing the embedded contract " + file + " of this build.");
+        return file;
     }
 
     /** Returns the current contract with the extra sections the build wrote to {@code sectionsDirectory}. */

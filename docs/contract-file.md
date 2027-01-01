@@ -44,7 +44,7 @@ Apart from comments and the part that needs the plugin's classes ([enum constant
 - The enum is loaded without being initialized: its constants are read from its fields, so no code of the plugin runs.
 - JDK types (e.g. `java.util.concurrent.TimeUnit`), primitives, arrays and non-enum types get no `values`, so the contract does not depend on the JDK that builds it.
 - A nested enum may be written with dots (`a.b.Outer.Inner`) or as its binary name (`a.b.Outer$Inner`).
-- A type that cannot be loaded (e.g. one of its public fields needs a `provided` dependency) is warned about once and gets no `values`; the build does not fail.
+- A type that cannot be loaded (e.g. it implements an interface, or one of its public fields needs a type, of a `provided` dependency) is warned about once per build and gets no `values`; the build does not fail. `check` reuses the contract `embed` wrote in the same build, so it does not warn again.
 
 `dump` does not write `values`, so the committed file keeps facepalm's format (see [Format compatibility](#format-compatibility)), and `verify-dump` does not need the project's classes.
 

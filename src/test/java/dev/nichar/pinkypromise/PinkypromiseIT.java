@@ -765,6 +765,25 @@ class PinkypromiseIT {
     }
 
     /**
+     * An enum parameter type that cannot be loaded from the runtime class path (it implements an interface of the
+     * provided maven-plugin-api): {@code embed} warns about it, and {@code check} reuses the contract {@code embed}
+     * wrote in the same build instead of reading the classes again, so the warning is logged once.
+     */
+    @MavenTest
+    @MavenGoal("verify")
+    void enum_type_that_cannot_be_loaded_warns_once(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().warn()
+            .filteredOn(line -> line.startsWith("Cannot load dev.nichar.it.Mode, the type of run.mode, so its enum "
+                + "constants are not in the contract"))
+            .hasSize(1);
+        assertThat(result).out().info()
+            .contains("Current contract: META-INF/pinkypromise/plugin-contract.txt, embedded in this build.",
+                "Plugin contract compared with contract-0.9.0.txt: 0 change(s).");
+    }
+
+    /**
      * Installs release 1.0.0 of a plugin with the extra section {@code pattern} in its JAR, for
      * {@link #extra_sections_are_compared}.
      */

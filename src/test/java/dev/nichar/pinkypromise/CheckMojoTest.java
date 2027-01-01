@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nichar.pinkypromise.branch.BranchRule;
 import dev.nichar.pinkypromise.contract.ClassReader;
+import dev.nichar.pinkypromise.contract.DescriptorReader;
 import dev.nichar.pinkypromise.contract.Schema;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -20,6 +21,7 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -355,6 +357,138 @@ class CheckMojoTest {
             .noneMatch(line -> line.startsWith("Not comparable"));
     }
 
+    /** The embedded contract in the build output of the test project. */
+    private Path embedded() {
+        mojo.project.getBuild().setOutputDirectory(dir.resolve("classes").toString());
+        return dir.resolve("classes").resolve(DescriptorReader.EMBEDDED_PATH);
+    }
+
+    /** Runs {@code embed} on the test project, as the build does before {@code check}. */
+    private Path embed() throws Exception {
+        Path embedded = embedded();
+        EmbedMojo embed = new MojoHarness().prepare(new EmbedMojo(), dir.resolve("embed-plugin.xml"));
+        set(embed, "descriptor", dir.resolve("plugin.xml").toFile());
+        set(embed, "outputDirectory", dir.resolve("classes").toFile());
+        set(embed, "classpathElements", MojoHarness.testClasspath());
+        embed.execute();
+        return embedded;
+    }
+
+    private static final String MISSING_ENUM = "com.example.MissingStrategy";
+
+    @Test
+    void reusesTheContractEmbeddedInThisBuild() throws Exception {
+        Files.writeString(dir.resolve("plugin.xml"), MojoHarness.ENUM_DESCRIPTOR);
+        embed();
+        // The classes are not read again: without them, the constants could not be compared.
+        set(mojo, "classpathElements", List.of());
+        localBaseline(ClassReader.SCHEMA.format() + ENUM_BASELINE, "minor");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoFailureException.class);
+
+        assertThat(harness.lines("info")).contains("Current contract: META-INF/pinkypromise/plugin-contract.txt, "
+            + "embedded in this build.", "[minor] param run.greeting: values=GATEKEEPER added (new constant)");
+        assertThat(harness.lines("error")).contains(
+            "[major] param run.greeting: values=GEOMETRIC removed (configurations that use the constant fail)");
+    }
+
+    @Test
+    void embeddedContractGivesTheSameResultAsTheClasses() throws Exception {
+        Files.writeString(dir.resolve("plugin.xml"), MojoHarness.ENUM_DESCRIPTOR);
+        Path embedded = embed();
+        set(mojo, "classpathElements", MojoHarness.testClasspath());
+        set(mojo, "failOnViolation", false);
+        localBaseline(ClassReader.SCHEMA.format() + ENUM_BASELINE.replace(" values=AVERAGE,GEOMETRIC", ""), "minor");
+
+        mojo.execute();
+        String reused = report("json");
+        List<String> reusedLog = harness.lines("info");
+        Files.delete(embedded);
+        harness.log.clear();
+        mojo.execute();
+
+        assertThat(reusedLog).contains("Current contract: META-INF/pinkypromise/plugin-contract.txt, embedded in this "
+            + "build.");
+        assertThat(harness.lines("info")).noneMatch(line -> line.startsWith("Current contract"));
+        assertThat(report("json")).isEqualTo(reused);
+        assertThat(reusedLog).filteredOn(line -> !line.startsWith("Current contract"))
+            .containsExactlyElementsOf(harness.lines("info"));
+    }
+
+    @Test
+    void enumTypeThatCannotBeLoadedWarnsOncePerBuild() throws Exception {
+        Files.writeString(dir.resolve("plugin.xml"), MojoHarness.ENUM_DESCRIPTOR
+            .replace("dev.nichar.pinkypromise.contract.ScoringStrategy", MISSING_ENUM));
+        embed();
+        localBaseline(MojoHarness.CONTRACT.replace("run.greeting type=java.lang.String", "run.greeting type="
+            + MISSING_ENUM), "minor");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains("Plugin contract compared with baseline.txt: 0 change(s).");
+        assertThat(harness.lines("warn")).noneMatch(line -> line.startsWith("Cannot load " + MISSING_ENUM));
+    }
+
+    private void embeddedContract(String content, long ageMillis) throws IOException {
+        Path embedded = embedded();
+        Files.createDirectories(embedded.getParent());
+        Files.writeString(embedded, content);
+        Files.setLastModifiedTime(embedded, FileTime.fromMillis(Files.getLastModifiedTime(dir.resolve("plugin.xml"))
+            .toMillis() - ageMillis));
+    }
+
+    /** An embedded contract that, if it were read, would remove {@code run.name}. */
+    private static final String OTHER_CONTRACT = ClassReader.SCHEMA.format() + "plugin demo-maven-plugin "
+        + "goalPrefix=demo\ngoal run\n";
+
+    @Test
+    void staleEmbeddedContractIsNotReused() throws Exception {
+        embeddedContract(OTHER_CONTRACT, 10_000);
+        localBaseline(MojoHarness.CONTRACT, "minor");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).noneMatch(line -> line.startsWith("Current contract"))
+            .contains("Plugin contract compared with baseline.txt: 0 change(s).");
+        assertThat(harness.lines("debug")).anyMatch(line -> line.startsWith("The embedded contract ")
+            && line.contains(" is older than "));
+    }
+
+    @Test
+    void missingEmbeddedContractReadsTheClasses() throws Exception {
+        embedded();
+        localBaseline(MojoHarness.CONTRACT, "minor");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).noneMatch(line -> line.startsWith("Current contract"));
+        assertThat(harness.lines("debug")).anyMatch(line -> line.startsWith("No embedded contract at "));
+    }
+
+    @Test
+    void embeddedContractWithOtherKeysIsNotReused() throws Exception {
+        embeddedContract(Schema.DESCRIPTOR.format() + "plugin demo-maven-plugin goalPrefix=demo\ngoal run\n",
+            -10_000);
+        localBaseline(MojoHarness.CONTRACT, "minor");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).noneMatch(line -> line.startsWith("Current contract"))
+            .contains("Plugin contract compared with baseline.txt: 0 change(s).");
+        assertThat(harness.lines("debug")).anyMatch(line -> line.contains(" has other keys than this version"));
+    }
+
+    @Test
+    void unreadableEmbeddedContractIsNotReused() throws Exception {
+        embeddedContract(ClassReader.SCHEMA.format() + "param\n", -10_000);
+        localBaseline(MojoHarness.CONTRACT, "minor");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains("Plugin contract compared with baseline.txt: 0 change(s).");
+        assertThat(harness.lines("debug")).anyMatch(line -> line.startsWith("Cannot read the embedded contract "));
+    }
+
     @Test
     void baselineWithoutConstantsComparesNone() throws Exception {
         Files.writeString(dir.resolve("plugin.xml"), MojoHarness.ENUM_DESCRIPTOR);
@@ -570,7 +704,20 @@ class CheckMojoTest {
     }
 
     @Test
-    void rangeWithAnAllowedLevelIsNotLimitedByTheTarget() throws Exception {
+    void rangeWithAnAllowedLevelAndASnapshotIsNotLimited() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("1.0.0", "1.1.0");
+        mojo.project.setVersion("0.0.0-SNAPSHOT");
+        set(mojo, "baselineVersion", "[1.0,)");
+        set(mojo, "allowedLevel", "minor");
+
+        mojo.execute();
+
+        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.1.0");
+    }
+
+    @Test
+    void rangeWithAnAllowedLevelSkipsTheReleasedProjectVersion() throws Exception {
         baselineJar = jar();
         rangeVersions = List.of("1.0.0", "1.1.0");
         set(mojo, "baselineVersion", "[1.0,)");
@@ -578,7 +725,22 @@ class CheckMojoTest {
 
         mojo.execute();
 
-        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.1.0");
+        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.0.0");
+        assertThat(harness.lines("info")).contains("Baseline: 1.0.0, the highest release in [1.0,).");
+    }
+
+    @Test
+    void rangeWithATargetVersionSkipsItWithASnapshot() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("1.0.0", "1.1.0", "1.2.0");
+        mojo.project.setVersion("0.0.0-SNAPSHOT");
+        set(mojo, "baselineVersion", "[1.0,)");
+        set(mojo, "targetVersion", "1.1.0");
+
+        mojo.execute();
+
+        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.0.0");
+        assertThat(harness.lines("info")).contains("Needs: minor (allowed: minor).");
     }
 
     @Test
@@ -894,8 +1056,56 @@ class CheckMojoTest {
         set(mojo, "baselineVersion", "[1.1,)");
 
         assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class).hasMessage(
-            "No release in [1.1,) is lower than the target version 1.1.0; set pinkypromise.targetVersion (e.g. 1.2.0) "
-                + "or pinkypromise.allowedLevel");
+            "No release in [1.1,) is lower than the target version 1.1.0; is 1.1.0 released already? Raise the "
+                + "project version, or set pinkypromise.baselineVersion to a lower release");
+    }
+
+    @Test
+    void rangeWithOnlyNewerReleasesThanTheTargetVersionIsAnError() {
+        rangeVersions = List.of("1.1.0", "1.2.0");
+        set(mojo, "baselineVersion", "[1.1,)");
+        set(mojo, "targetVersion", "1.1.0");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class).hasMessage(
+            "No release in [1.1,) is lower than the target version 1.1.0; is 1.1.0 released already? Raise "
+                + "pinkypromise.targetVersion, or set pinkypromise.baselineVersion to a lower release");
+    }
+
+    @Test
+    void rangeWithOnlyNewerReleasesThanASnapshotIsAnError() {
+        rangeVersions = List.of("1.1.0", "1.2.0");
+        mojo.project.setVersion("0.0.0-SNAPSHOT");
+        set(mojo, "baselineVersion", "[1.1,)");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class).hasMessage(
+            "No release in [1.1,) is lower than the target version 0.0.0-SNAPSHOT; set pinkypromise.targetVersion "
+                + "(e.g. 1.2.0) or pinkypromise.allowedLevel");
+    }
+
+    @Test
+    void branchRulesSkipTheReleasedProjectVersion() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("1.0.0", "1.1.0");
+        pullRequest("master");
+
+        mojo.execute();
+
+        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.0.0");
+        assertThat(harness.lines("info")).contains("Baseline: 1.0.0, the highest release in [0,).",
+            "Plugin contract compared with 1.0.0: 1 change(s).", "Needs: minor (allowed: minor).");
+    }
+
+    @Test
+    void branchRulesWithASnapshotKeepTheHighestRelease() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("1.0.0", "1.1.0");
+        mojo.project.setVersion("0.0.0-SNAPSHOT");
+        pullRequest("master");
+
+        mojo.execute();
+
+        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.1.0");
+        assertThat(harness.lines("info")).contains("Baseline: 1.1.0, the highest release in [0,).");
     }
 
     @Test

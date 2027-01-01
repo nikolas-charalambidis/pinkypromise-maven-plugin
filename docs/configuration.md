@@ -61,7 +61,7 @@ mvn process-classes pinkypromise:dump                                           
 | `newContract` | `pinkypromise.new` | compare | | The new contract, e.g. of a pull request, in the same forms. Required. |
 | `skip` | `pinkypromise.skip` | all | `false` | Skip. |
 
-`embed` takes only `skip`; it always writes to `${project.build.outputDirectory}/META-INF/pinkypromise/plugin-contract.txt`, where `check` looks for it.
+`embed` takes only `skip`; it always writes to `${project.build.outputDirectory}/META-INF/pinkypromise/plugin-contract.txt`, where `check` looks for it. In the same build, `check` reuses that file as the current contract when it is at least as new as `plugin.xml` (`descriptor`), instead of reading the classes again, so a type that cannot be loaded is warned about once; otherwise `check` reads the classes itself.
 
 `allowedLevel` and `targetVersion` are mutually exclusive. With a local `baseline` the baseline version is unknown, so `allowedLevel` is required.
 
@@ -109,7 +109,7 @@ mvn verify -Dpinkypromise.baselineVersion='[1.1,1.2)' -Dpinkypromise.allowedLeve
 - The versions come from the repository metadata (`maven-metadata.xml`); the highest release in the range is the baseline.
 - Pre-releases are left out. Maven's own version ordering tells them apart: a version is a pre-release when Maven sorts it below its numeric part. So `1.2.3-SNAPSHOT`, `1.2.3-rc-1`, `1.2.3-beta`, `1.2.3.CR1`, `1.2.3.Beta2` and `1.2.3.M1` are pre-releases, while `1.2.3.Final`, `1.2.3-ga` and `1.2.3.sp1` are releases. A version that does not start with a number is a release.
 - For a scheme Maven reads differently, e.g. `1.2.3-internal`, which Maven sorts above `1.2.3`, set `preReleasePattern`: a regular expression that matches the whole version, e.g. `-Dpinkypromise.preReleasePattern='.*-(SNAPSHOT|internal)'`. When set, it alone decides, so include every qualifier to leave out.
-- When the allowed level comes from the target version (no `allowedLevel`), only releases lower than the target count, in Maven's version ordering (`1.2.3.CR1` is lower than `1.2.3`, `1.2.3.sp1` higher); `since` of a [behavior change](#behavior-changes) and `until` of an [ignore](#ignores) use the same ordering. If the range has releases but none is lower, the check fails, as the target is probably wrong.
+- Only releases lower than the target version count, in Maven's version ordering (`1.2.3.CR1` is lower than `1.2.3`, `1.2.3.sp1` higher), so a build of a version that is already released (e.g. a re-run of the release) does not compare with itself. The target version is `targetVersion`, or the project version. A SNAPSHOT project version, e.g. the CI-friendly `0.0.0-SNAPSHOT`, limits nothing when `allowedLevel` is set (explicitly or by the [branch rules](#branch-rules)), as every release is above it; without `allowedLevel` it still counts, as the allowed level is the step to it. `since` of a [behavior change](#behavior-changes) and `until` of an [ignore](#ignores) use the same ordering. If the range has releases but none is lower, the check fails, as the target is probably wrong or already released.
 - A range without a release, e.g. before the first release of a line, skips the check.
 - Maven caches remote metadata (daily by default). Run CI with `-U`, so a release published since is seen.
 
@@ -227,7 +227,7 @@ To have nested configuration compared, write it from the plugin's own build as a
 
 ## Reports
 
-`check` logs which contract of the baseline it read (`Baseline contract: META-INF/pinkypromise/plugin-contract.txt in ...jar.`), the [extra sections](contract-file.md#extra-sections) it compares (`Extra sections compared: pattern.`), one line per change, and a `Not comparable with ...` line for the keys only one of the contracts can have (see [Embedded contract](contract-file.md#embedded-contract)); it writes `pinkypromise-report.md` and `pinkypromise-report.json` to `outputDirectory`. On GitHub Actions the Markdown report is appended to the job summary.
+`check` logs which contract of the baseline it read (`Baseline contract: META-INF/pinkypromise/plugin-contract.txt in ...jar.`), that it reused the contract `embed` wrote in this build (`Current contract: META-INF/pinkypromise/plugin-contract.txt, embedded in this build.`), the [extra sections](contract-file.md#extra-sections) it compares (`Extra sections compared: pattern.`), one line per change, and a `Not comparable with ...` line for the keys only one of the contracts can have (see [Embedded contract](contract-file.md#embedded-contract)); it writes `pinkypromise-report.md` and `pinkypromise-report.json` to `outputDirectory`. On GitHub Actions the Markdown report is appended to the job summary.
 
 After the verdict, `check` suggests the next version: the baseline version raised by the level the changes need, from its numeric `X.Y.Z` (qualifiers dropped, missing parts 0). None or patch gives `X.Y.(Z+1)`, minor `X.(Y+1).0`, major `(X+1).0.0`; below 1.0.0 with `zeroMajorAllowsBreaking`, major gives `0.(Y+1).0`. It is logged (`Next version: 1.3.0.`), written below the verdict in the Markdown report, and as `nextVersion` in the JSON report. With a local `baseline` and no exact `baselineVersion` the baseline version is unknown, so there is no next version: no line and no `nextVersion` field.
 

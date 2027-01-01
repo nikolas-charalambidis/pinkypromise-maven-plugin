@@ -22,6 +22,7 @@ These are the defaults; `<branchRules>` replaces them, and a rule's `<milestones
 - A tag build has no base branch, and nothing is derived: a GitHub `push` of a tag (`GITHUB_REF_TYPE=tag`), a GitLab or Bitbucket tag pipeline (no `CI_COMMIT_BRANCH` or `BITBUCKET_BRANCH`), an Azure `refs/tags/` ref, a Jenkins build with `TAG_NAME`. So does a GitHub event other than a pull request or `push` (e.g. `schedule`), and `auto` outside a known CI.
 - `-Dpinkypromise.baseBranch` and `-Dpinkypromise.milestone` set explicitly win over the CI's values, and work without `ci` on any CI.
 - `baselineVersion`, `baseline`, `allowedLevel` and `targetVersion` set explicitly win over what the rules derive, e.g. `-Dpinkypromise.allowedLevel=major` for a breaking change without a milestone.
+- A project version that is a release, e.g. `1.3.0` with `-Drevision=1.3.0`, keeps the baseline below it, so a re-run of the `1.3.0` release compares with the release before it, not with `1.3.0` itself. A SNAPSHOT such as `0.0.0-SNAPSHOT` limits nothing: the baseline is the highest release in the range. See [Baseline range](configuration.md#baseline-range).
 - Before the first release of a line the range has no release, and the check is skipped. When nothing is derived, `check` runs as without the rules.
 
 ## GitHub Actions
@@ -129,7 +130,7 @@ A pull request check that only warns does not stop a release whose version step 
 - The allowed level is the version step from that baseline: `patch` for `1.0.5` to `1.0.6`, `minor` for `1.1.1` to `1.2.0`, `major` for `1.1.1` to `2.0.0`. Below `1.0.0` a minor step allows a major change and a patch step a minor one.
 - Keep `failOnViolation=true` (the default), so the release fails before anything is deployed.
 
-Do not set `allowedLevel` here: with it, the range is not limited to versions lower than the target, so a release on an older line would be compared with the newest release of all. When the project version is a placeholder, `-Dpinkypromise.targetVersion=X.Y.Z` works instead of `-Drevision`. Before the first release the range has no release, and the check is skipped.
+Do not set `allowedLevel` here: the allowed level should follow the version step, and a fixed one would let a patch release add a parameter or fail a major release. When the project version is a placeholder, `-Dpinkypromise.targetVersion=X.Y.Z` works instead of `-Drevision`. Before the first release the range has no release, and the check is skipped.
 
 ```yaml
       - name: Build and Verify

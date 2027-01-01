@@ -1,0 +1,3 @@
+plugin unloadable-maven-plugin goalPrefix=unloadable requiredJavaVersion=17 requiredMavenVersion=3.6.3
+goal run phase=verify requiresProject=true aggregator=false threadSafe=true
+param run.mode type=dev.nichar.it.Mode required=false property=run.mode default=FAST
