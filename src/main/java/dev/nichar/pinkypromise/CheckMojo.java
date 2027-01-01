@@ -149,8 +149,9 @@ public class CheckMojo extends AbstractContractFileMojo {
     private String baseBranch;
 
     /**
-     * The milestone of the change, e.g. {@code 2.0.0}: a branch rule's {@code majorMilestone} that matches it allows
-     * {@code major}. Not set: read from the CI's environment with {@code ci}, where the CI has one.
+     * The milestone of the change, e.g. {@code 2.0.0}: the first of a branch rule's {@code milestones} (then its
+     * {@code majorMilestone}) that matches it raises the allowed level. Not set: read from the CI's environment with
+     * {@code ci}, where the CI has one.
      */
     @Parameter(property = "pinkypromise.milestone")
     private String milestone;

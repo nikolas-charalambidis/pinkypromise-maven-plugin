@@ -7,7 +7,7 @@
 | `release/X.Y.x` | `[X.Y,X.(Y+1))`, the latest release of the line | `patch` |
 | any other, e.g. `master` | `[0,)`, the latest release | `minor`, or `major` when the milestone is `X.0.0` |
 
-These are the defaults; `<branchRules>` replaces them (see [Custom branch rules](#custom-branch-rules)). The base branch is a pull request's target branch, or the pushed branch on a push. `-Dpinkypromise.ci` reads it, and the milestone, from the CI's environment:
+These are the defaults; `<branchRules>` replaces them, and a rule's `<milestones>` set which milestone raises the allowed level to which, never lowering it (see [Custom branch rules](#custom-branch-rules)). The base branch is a pull request's target branch, or the pushed branch on a push. `-Dpinkypromise.ci` reads it, and the milestone, from the CI's environment:
 
 | `ci` | Pull (merge) request | Push | Milestone |
 |---|---|---|---|
@@ -101,6 +101,12 @@ Other branch names, such as `develop` and `support/X.x`, need their own rules in
                 <branch>support/{X}.x</branch>
                 <baseline>[{X},{X+1})</baseline>   <!-- the latest release of the major version -->
                 <allowedLevel>patch</allowedLevel>
+                <milestones>                       <!-- the first that matches the whole milestone applies -->
+                    <milestone>
+                        <pattern>\d+\.\d+\.0</pattern>  <!-- a minor release of the line, e.g. 1.4.0 -->
+                        <allowedLevel>minor</allowedLevel>
+                    </milestone>
+                </milestones>
             </branchRule>
             <branchRule>
                 <branch>develop</branch>
@@ -113,7 +119,7 @@ Other branch names, such as `develop` and `support/X.x`, need their own rules in
 </plugin>
 ```
 
-A base branch that no rule matches, here `main` or a feature branch, derives nothing; add a `*` rule last to cover them. See [Branch rules](configuration.md#branch-rules) for the syntax.
+On `support/1.x` a change with the milestone `1.4.0` may be minor, any other stays patch; on `develop` the milestone `2.0.0` allows major (`majorMilestone` is a shorthand for a last `milestones` entry with `major`). A milestone never lowers a rule's level, and it is read only when an entry could raise it. A base branch that no rule matches, here `main` or a feature branch, derives nothing; add a `*` rule last to cover them. See [Branch rules](configuration.md#branch-rules) for the syntax.
 
 ## Release
 

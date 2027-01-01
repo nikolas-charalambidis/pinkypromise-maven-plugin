@@ -23,6 +23,11 @@ import java.util.regex.PatternSyntaxException;
  * Without configured rules, the defaults apply: {@code release/{X}.{Y}.x} gives {@code [{X}.{Y},{X}.{Y+1})} and
  * {@code patch}; any other branch {@code [0,)} and {@code minor}, or {@code major} with a milestone {@code X.0.0}.
  * </p>
+ *
+ * <p>
+ * The milestone is read only when a milestone rule of the matching rule could raise its level; the first milestone rule
+ * that matches the whole milestone applies, and never lowers the level.
+ * </p>
  */
 public final class BranchRules {
 
@@ -87,27 +92,57 @@ public final class BranchRules {
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException(name + ": " + e.getMessage(), e);
         }
-        Pattern majorMilestone = null;
-        if (!isBlank(rule.getMajorMilestone())) {
-            try {
-                majorMilestone = Pattern.compile(rule.getMajorMilestone().strip());
-            } catch (PatternSyntaxException e) {
-                throw new IllegalArgumentException(name + " has an invalid <majorMilestone>: " + e.getDescription(),
-                    e);
+        return new Compiled(rule, branch, level, milestones(rule, name));
+    }
+
+    /** Compiles the milestones of a rule, the {@code majorMilestone} last. */
+    private static List<Milestone> milestones(BranchRule rule, String name) {
+        List<Milestone> milestones = new ArrayList<>();
+        List<MilestoneRule> configured = rule.getMilestones();
+        for (int i = 0; i < configured.size(); i++) {
+            MilestoneRule milestone = configured.get(i);
+            String entry = "<milestone> " + (i + 1);
+            if (isBlank(milestone.getPattern())) {
+                throw new IllegalArgumentException(name + " needs a <pattern> in its " + entry);
             }
+            if (isBlank(milestone.getAllowedLevel())) {
+                throw new IllegalArgumentException(name + " needs an <allowedLevel> in its " + entry
+                    + ": patch, minor or major");
+            }
+            Level level;
+            try {
+                level = Level.parse(milestone.getAllowedLevel());
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException(name + ", " + entry + ": " + e.getMessage(), e);
+            }
+            milestones.add(new Milestone(compile(milestone.getPattern(), name + " has an invalid <pattern> in its "
+                + entry), level));
         }
-        return new Compiled(rule, branch, level, majorMilestone);
+        if (!isBlank(rule.getMajorMilestone())) {
+            milestones.add(new Milestone(compile(rule.getMajorMilestone(), name + " has an invalid <majorMilestone>"),
+                Level.MAJOR));
+        }
+        return milestones;
+    }
+
+    private static Pattern compile(String regex, String invalid) {
+        try {
+            return Pattern.compile(regex.strip());
+        } catch (PatternSyntaxException e) {
+            throw new IllegalArgumentException(invalid + ": " + e.getDescription(), e);
+        }
     }
 
     /** Compiles a rule that skips the check: it has nothing but its branch. */
     private static Compiled skipping(BranchRule rule, String name, Pattern branch) {
         String element = !isBlank(rule.getBaseline()) ? "a <baseline>"
             : !isBlank(rule.getAllowedLevel()) ? "an <allowedLevel>"
-                : !isBlank(rule.getMajorMilestone()) ? "a <majorMilestone>" : null;
+                : !rule.getMilestones().isEmpty() ? "<milestones>"
+                    : !isBlank(rule.getMajorMilestone()) ? "a <majorMilestone>" : null;
         if (element != null) {
             throw new IllegalArgumentException(name + " has <skip>, so it cannot have " + element);
         }
-        return new Compiled(rule, branch, null, null);
+        return new Compiled(rule, branch, null, List.of());
     }
 
     /**
@@ -161,20 +196,34 @@ public final class BranchRules {
             }
             String baseline = baseline(rule.rule.getBaseline().strip(), branch);
             Level level = rule.level;
-            String milestone = "";
-            if (rule.majorMilestone != null && Level.MAJOR.exceeds(level)) {
-                String title = inputs.milestone().get();
-                if (!isBlank(title)) {
-                    milestone = ", milestone " + title.strip() + " (" + inputs.milestoneSource() + ")";
-                    if (rule.majorMilestone.matcher(title.strip()).matches()) {
-                        level = Level.MAJOR;
-                    }
-                }
+            StringBuilder milestone = new StringBuilder();
+            Milestone raising = rule.milestones.stream().anyMatch(m -> m.level.exceeds(rule.level))
+                ? raising(rule, inputs, milestone)
+                : null;
+            if (raising != null) {
+                level = raising.level;
+                milestone.append(" matching ").append(raising.pattern.pattern());
             }
             return new Derivation(baseline, level, false, base + " matches the rule " + rule.rule.getBranch().strip()
                 + milestone + ": baseline " + baseline + ", allowed level " + level.label() + ".");
         }
         return Derivation.none(base + " matches no rule, nothing derived.");
+    }
+
+    /**
+     * Reads the milestone and returns the first milestone rule that matches it, when it raises the level.
+     *
+     * @param milestone receives the milestone and its source for the log
+     */
+    private static Milestone raising(Compiled rule, Inputs inputs, StringBuilder milestone) {
+        String title = inputs.milestone().get();
+        if (isBlank(title)) {
+            return null;
+        }
+        milestone.append(", milestone ").append(title.strip()).append(" (").append(inputs.milestoneSource())
+            .append(')');
+        return rule.milestones.stream().filter(m -> m.pattern.matcher(title.strip()).matches()).findFirst()
+            .filter(m -> m.level.exceeds(rule.level)).orElse(null);
     }
 
     private static String baseline(String template, Matcher branch) {
@@ -201,9 +250,18 @@ public final class BranchRules {
      * @param rule the configured rule
      * @param branch the branch pattern, with the groups {@code X}, {@code Y} and {@code Z} when captured
      * @param level the allowed level, or {@code null} when the rule skips the check
-     * @param majorMilestone the milestone that allows {@code major}, or {@code null}
+     * @param milestones the milestones that raise the level, the {@code majorMilestone} last
      */
-    private record Compiled(BranchRule rule, Pattern branch, Level level, Pattern majorMilestone) {
+    private record Compiled(BranchRule rule, Pattern branch, Level level, List<Milestone> milestones) {
+    }
+
+    /**
+     * A compiled milestone rule.
+     *
+     * @param pattern the regular expression of the whole milestone
+     * @param level the allowed level when it matches
+     */
+    private record Milestone(Pattern pattern, Level level) {
     }
 
     /**

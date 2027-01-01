@@ -645,7 +645,7 @@ class CheckMojoTest {
         mojo.execute();
 
         assertThat(harness.lines("info")).contains("Branch rules: base branch master (pinkypromise.baseBranch) matches "
-            + "the rule *, milestone 2.0.0 (pinkypromise.milestone): baseline [0,), allowed level major.",
+            + "the rule *, milestone 2.0.0 (pinkypromise.milestone) matching \\d+\\.0\\.0: baseline [0,), allowed level major.",
             "Needs: minor (allowed: major).");
     }
 

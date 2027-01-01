@@ -116,7 +116,7 @@ class BranchRulesTest {
 
         assertThat(derivation.allowedLevel()).isEqualTo(Level.MAJOR);
         assertThat(derivation.summary()).isEqualTo("Branch rules: base branch master (test) matches the rule *, "
-            + "milestone 2.0.0 (the milestone source): baseline [0,), allowed level major.");
+            + "milestone 2.0.0 (the milestone source) matching \\d+\\.0\\.0: baseline [0,), allowed level major.");
         assertThat(milestoneReads).hasValue(1);
     }
 
@@ -140,6 +140,85 @@ class BranchRulesTest {
         assertThat(new BranchRules(List.of(next)).derive(inputs("next", "2.0.0")).allowedLevel())
             .isEqualTo(Level.MAJOR);
         assertThat(milestoneReads).hasValue(0);
+    }
+
+    private static BranchRule withMilestones(BranchRule rule, MilestoneRule... milestones) {
+        rule.getMilestones().addAll(List.of(milestones));
+        return rule;
+    }
+
+    @Test
+    void milestoneRaisesTheLevel() {
+        BranchRules rules = new BranchRules(List.of(withMilestones(rule("release/{X}.{Y}.x", "[{X}.{Y},{X}.{Y+1})"),
+            new MilestoneRule(" \\d+\\.\\d+\\.0 ", "minor"))));
+
+        Derivation minor = rules.derive(inputs("release/1.2.x", "1.3.0"));
+        assertThat(minor.allowedLevel()).isEqualTo(Level.MINOR);
+        assertThat(minor.summary()).isEqualTo("Branch rules: base branch release/1.2.x (test) matches the rule "
+            + "release/{X}.{Y}.x, milestone 1.3.0 (the milestone source) matching \\d+\\.\\d+\\.0: baseline [1.2,1.3), "
+            + "allowed level minor.");
+
+        Derivation patch = rules.derive(inputs("release/1.2.x", "1.2.5"));
+        assertThat(patch.allowedLevel()).isEqualTo(Level.PATCH);
+        assertThat(patch.summary()).isEqualTo("Branch rules: base branch release/1.2.x (test) matches the rule "
+            + "release/{X}.{Y}.x, milestone 1.2.5 (the milestone source): baseline [1.2,1.3), allowed level patch.");
+    }
+
+    @Test
+    void firstMatchingMilestoneApplies() {
+        BranchRules rules = new BranchRules(List.of(withMilestones(new BranchRule("*", "[0,)", "patch", "\\d+\\.0\\.0"),
+            new MilestoneRule("2\\.0\\.0", "minor"), new MilestoneRule("\\d+\\.\\d+\\.0", "major"))));
+
+        assertThat(rules.derive(inputs("master", "2.0.0")).allowedLevel()).isEqualTo(Level.MINOR);
+        assertThat(rules.derive(inputs("master", "1.1.0")).allowedLevel()).isEqualTo(Level.MAJOR);
+        assertThat(rules.derive(inputs("master", "1.1.1")).allowedLevel()).isEqualTo(Level.PATCH);
+    }
+
+    @Test
+    void majorMilestoneIsTheLastEntry() {
+        BranchRules rules = new BranchRules(List.of(withMilestones(new BranchRule("*", "[0,)", "patch", "\\d+\\.0\\.0"),
+            new MilestoneRule("\\d+\\.\\d+\\.0", "minor"))));
+
+        // The entry matches 2.0.0 first, so the majorMilestone does not apply.
+        assertThat(rules.derive(inputs("master", "2.0.0")).allowedLevel()).isEqualTo(Level.MINOR);
+        assertThat(new BranchRules(List.of(new BranchRule("*", "[0,)", "patch", "\\d+\\.0\\.0")))
+            .derive(inputs("master", "2.0.0")).allowedLevel()).isEqualTo(Level.MAJOR);
+    }
+
+    @Test
+    void milestoneNeverLowersTheLevel() {
+        BranchRules rules = new BranchRules(List.of(withMilestones(new BranchRule("*", "[0,)", "minor", ".*"),
+            new MilestoneRule(".*", "patch"))));
+
+        Derivation derivation = rules.derive(inputs("master", "2.0.0"));
+
+        assertThat(derivation.allowedLevel()).isEqualTo(Level.MINOR);
+        assertThat(derivation.summary()).endsWith("milestone 2.0.0 (the milestone source): baseline [0,), allowed "
+            + "level minor.");
+    }
+
+    @Test
+    void milestoneIsNotReadWhenNoEntryRaisesTheLevel() {
+        BranchRules rules = new BranchRules(List.of(withMilestones(new BranchRule("*", "[0,)", "minor", null),
+            new MilestoneRule(".*", "patch"), new MilestoneRule(".*", "minor"))));
+
+        assertThat(rules.derive(inputs("master", "2.0.0")).summary()).doesNotContain("milestone");
+        assertThat(milestoneReads).hasValue(0);
+    }
+
+    @Test
+    void invalidMilestonesAreErrorsNamingTheRuleAndTheEntry() {
+        String dev = "The <branchRule> of the branch 'dev'";
+        assertInvalid(withMilestones(rule("dev", "[0,)"), new MilestoneRule(".*", "minor"), new MilestoneRule(" ",
+            "minor")), dev + " needs a <pattern> in its <milestone> 2");
+        assertInvalid(withMilestones(rule("dev", "[0,)"), new MilestoneRule(".*", null)),
+            dev + " needs an <allowedLevel> in its <milestone> 1: patch, minor or major");
+        assertInvalid(withMilestones(rule("dev", "[0,)"), new MilestoneRule(".*", "huge")),
+            dev + ", <milestone> 1: Unknown level 'huge'; use patch, minor or major");
+        assertInvalid(withMilestones(rule("dev", "[0,)"), new MilestoneRule("(2", "major")),
+            dev + " has an invalid <pattern> in its <milestone> 1: Unclosed group");
+        assertInvalid(withMilestones(skipping("dev"), new MilestoneRule(".*", "major")),
+            dev + " has <skip>, so it cannot have <milestones>");
     }
 
     @Test
@@ -275,6 +354,14 @@ class BranchRulesTest {
             "\\d+\\.0\\.0")).isNotEqualTo(rule("*", "[0,)")).isNotEqualTo("*");
         assertThat(new BranchRule().getBranch()).isNull();
         assertThat(new BranchRule().isSkip()).isFalse();
+        assertThat(new BranchRule().getMilestones()).isEmpty();
+        assertThat(withMilestones(new BranchRule("*", "[0,)", "patch", "\\d+\\.0\\.0"), new MilestoneRule("1\\..*",
+            "minor"))).hasToString("*: [0,), patch, minor on milestone 1\\..*, major on milestone \\d+\\.0\\.0")
+                .isNotEqualTo(new BranchRule("*", "[0,)", "patch", "\\d+\\.0\\.0"));
+        assertThat(new MilestoneRule("1\\..*", "minor")).isEqualTo(new MilestoneRule("1\\..*", "minor"))
+            .hasSameHashCodeAs(new MilestoneRule("1\\..*", "minor")).isNotEqualTo(new MilestoneRule("1\\..*", "major"))
+            .isNotEqualTo("1\\..*");
+        assertThat(new MilestoneRule().getPattern()).isNull();
         assertThat(skipping("docs/*")).hasToString("docs/*: skip").isEqualTo(skipping("docs/*"))
             .hasSameHashCodeAs(skipping("docs/*")).isNotEqualTo(new BranchRule("docs/*", null, null, null));
     }
