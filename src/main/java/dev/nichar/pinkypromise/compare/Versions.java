@@ -9,14 +9,19 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.apache.maven.artifact.versioning.ComparableVersion;
 
 /**
- * Version arithmetic: comparing minimum Java and Maven versions, and the SemVer level a version bump allows.
+ * Version arithmetic: comparing minimum Java and Maven versions, the SemVer level a version bump allows, and telling
+ * pre-releases from releases.
  */
 public final class Versions {
 
     /** A run of digits. */
     private static final Pattern NUMBER = Pattern.compile("\\d+");
+
+    /** The numeric part at the start of a version, e.g. {@code 1.2.3} of {@code 1.2.3.CR1}. */
+    private static final Pattern NUMERIC_PREFIX = Pattern.compile("\\d+(?:\\.\\d+)*");
 
     private Versions() {
     }
@@ -84,6 +89,29 @@ public final class Versions {
             numbers.add(Integer.parseInt(matcher.group()));
         }
         return numbers;
+    }
+
+    /**
+     * Tells whether a version is a pre-release. With a pattern, the pattern alone decides: the version is a
+     * pre-release when the pattern matches it whole. Without one, Maven's own ordering decides: the version is a
+     * pre-release when {@link ComparableVersion} sorts it below its numeric part, so {@code 1.2.3-rc-1},
+     * {@code 1.2.3.CR1}, {@code 1.2.3.Beta2}, {@code 1.2.3.M1} and {@code 1.2.3-SNAPSHOT} are pre-releases, while
+     * {@code 1.2.3.Final}, {@code 1.2.3-ga} and {@code 1.2.3.sp1} are releases. A version that does not start with a
+     * number is not a pre-release by this rule.
+     *
+     * @param version the version
+     * @param pattern the pattern of pre-release versions, or {@code null} for Maven's ordering
+     * @return {@code true} when the version is a pre-release
+     */
+    public static boolean isPreRelease(String version, Pattern pattern) {
+        if (pattern != null) {
+            return pattern.matcher(version).matches();
+        }
+        Matcher matcher = NUMERIC_PREFIX.matcher(version);
+        if (!matcher.lookingAt()) {
+            return false;
+        }
+        return new ComparableVersion(version).compareTo(new ComparableVersion(matcher.group())) < 0;
     }
 
     /**

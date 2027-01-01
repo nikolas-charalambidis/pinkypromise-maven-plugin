@@ -44,7 +44,8 @@ import org.junit.jupiter.api.TestMethodOrder;
  * contract embedded, for {@link #embedded_baseline_is_compared}, and {@link #enum_release_is_installed} version 1.0.0
  * of the {@code enum_next_release} plugin, for {@link #enum_constants_are_compared}, and
  * {@link #sections_release_is_installed} version 1.0.0 of the {@code sections_next_release} plugin, for
- * {@link #extra_sections_are_compared}.
+ * {@link #extra_sections_are_compared}. Last, {@link #pre_release_is_installed} installs pre-release 1.0.1.CR1 of the
+ * {@code next_release} plugin, which the {@code resolved_range_*} tests after it leave out or take.
  * <p>
  * Most tests build the shared {@code greeter} fixture with different {@code -D} properties and profiles: version
  * 1.1.0 of a plugin, with local baseline contracts of 1.0.0 in {@code baselines/}.
@@ -417,6 +418,54 @@ class PinkypromiseIT {
         assertThat(result).out().info()
             .contains("Baseline: 1.0.0, the highest release in [1.0,).",
                 "Plugin contract compared with 1.0.0: 1 change(s).", "Needs: minor (allowed: minor).");
+    }
+
+    /**
+     * Installs pre-release 1.0.1.CR1 into the shared local repository, after the tests that expect 1.0.0 to be the
+     * highest version of the line.
+     */
+    @MavenTest
+    @Order(30)
+    @MavenGoal("install")
+    void pre_release_is_installed(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        Assertions.assertThat(result.getMavenProjectResult().getTargetCacheDirectory()
+            .resolve("dev/nichar/it/release-maven-plugin/1.0.1.CR1/release-maven-plugin-1.0.1.CR1.jar"))
+            .isRegularFile();
+    }
+
+    /**
+     * Maven sorts 1.0.1.CR1 below 1.0.1, so the range leaves it out as a pre-release: 1.0.0 is the highest release.
+     */
+    @MavenTest
+    @Order(31)
+    @MavenProjectSources(sources = NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "[1.0,)")
+    void resolved_range_skips_pre_release(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .contains("Baseline: 1.0.0, the highest release in [1.0,).",
+                "Plugin contract compared with 1.0.0: 1 change(s).");
+    }
+
+    /**
+     * With {@code preReleasePattern}, the pattern alone decides: it does not match 1.0.1.CR1, which is the baseline.
+     */
+    @MavenTest
+    @Order(32)
+    @MavenProjectSources(sources = NEXT_RELEASE)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "[1.0,)")
+    @SystemProperty(value = "pinkypromise.preReleasePattern", content = ".*-SNAPSHOT")
+    void resolved_range_with_pre_release_pattern(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .contains("Baseline: 1.0.1.CR1, the highest release in [1.0,).",
+                "Plugin contract compared with 1.0.1.CR1: 1 change(s).");
     }
 
     /**
