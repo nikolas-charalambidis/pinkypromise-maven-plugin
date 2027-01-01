@@ -102,7 +102,7 @@ Other branch names, such as `develop` and `support/X.x`, need their own rules in
                 <branch>support/{X}.x</branch>
                 <baseline>[{X},{X+1})</baseline>   <!-- the latest release of the major version -->
                 <allowedLevel>patch</allowedLevel>
-                <milestones>                       <!-- the first that matches the whole milestone applies -->
+                <milestones>                       <!-- the highest level of those matching the whole milestone applies -->
                     <milestone>
                         <pattern>\d+\.\d+\.0</pattern>  <!-- a minor release of the line, e.g. 1.4.0 -->
                         <allowedLevel>minor</allowedLevel>
@@ -120,7 +120,7 @@ Other branch names, such as `develop` and `support/X.x`, need their own rules in
 </plugin>
 ```
 
-On `support/1.x` a change with the milestone `1.4.0` may be minor, any other stays patch; on `develop` the milestone `2.0.0` allows major (`majorMilestone` is a shorthand for a last `milestones` entry with `major`). A milestone never lowers a rule's level, and it is read only when an entry could raise it. A base branch that no rule matches, here `main` or a feature branch, derives nothing; add a `*` rule last to cover them. See [Branch rules](configuration.md#branch-rules) for the syntax.
+On `support/1.x` a change with the milestone `1.4.0` may be minor, any other stays patch; on `develop` the milestone `2.0.0` allows major (`majorMilestone` is a shorthand for a `milestones` entry with `major`). Every matching entry applies, so the highest level wins whatever their order; a milestone never lowers a rule's level, and it is read only when an entry could raise it. A base branch that no rule matches, here `main` or a feature branch, derives nothing; add a `*` rule last to cover them. See [Branch rules](configuration.md#branch-rules) for the syntax.
 
 ## Release
 

@@ -25,8 +25,9 @@ import java.util.regex.PatternSyntaxException;
  * </p>
  *
  * <p>
- * The milestone is read only when a milestone rule of the matching rule could raise its level; the first milestone rule
- * that matches the whole milestone applies, and never lowers the level.
+ * The milestone is read only when a milestone rule of the matching rule could raise its level; every milestone rule
+ * that matches the whole milestone applies, so the allowed level is the highest of the rule's level and theirs, in any
+ * order.
  * </p>
  */
 public final class BranchRules {
@@ -211,7 +212,8 @@ public final class BranchRules {
     }
 
     /**
-     * Reads the milestone and returns the first milestone rule that matches it, when it raises the level.
+     * Reads the milestone and returns the matching milestone rule with the highest level, the first of them on a tie,
+     * when it raises the level.
      *
      * @param milestone receives the milestone and its source for the log
      */
@@ -222,8 +224,14 @@ public final class BranchRules {
         }
         milestone.append(", milestone ").append(title.strip()).append(" (").append(inputs.milestoneSource())
             .append(')');
-        return rule.milestones.stream().filter(m -> m.pattern.matcher(title.strip()).matches()).findFirst()
-            .filter(m -> m.level.exceeds(rule.level)).orElse(null);
+        Milestone highest = null;
+        for (Milestone candidate : rule.milestones) {
+            Level floor = highest == null ? rule.level : highest.level;
+            if (candidate.level.exceeds(floor) && candidate.pattern.matcher(title.strip()).matches()) {
+                highest = candidate;
+            }
+        }
+        return highest;
     }
 
     private static String baseline(String template, Matcher branch) {
