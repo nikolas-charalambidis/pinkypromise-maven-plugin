@@ -221,6 +221,46 @@ class CheckMojoTest {
     }
 
     @Test
+    void ignoreCountsWhileTheBaselineIsOlderThanUntil() throws Exception {
+        baselineJar = jar();
+        set(mojo, "baselineVersion", "1.0.0");
+        set(mojo, "ignores", List.of(new Ignore("run.greeting", null, "Added (#2).", "1.1.0")));
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).anyMatch(line -> line.endsWith(" - ignored: Added (#2)."));
+        assertThat(harness.lines("warn")).isEmpty();
+    }
+
+    @Test
+    void expiredIgnoreDoesNotCountAndWarns() throws Exception {
+        baselineJar = jar();
+        set(mojo, "baselineVersion", "1.0.0");
+        set(mojo, "ignores", List.of(new Ignore("run.greeting", null, "Added (#2).", "1.0.0"),
+            new Ignore("run.name", "default", "Older.", "0.9")));
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains("[minor] param run.greeting: added (new param)")
+            .noneMatch(line -> line.contains(" - ignored: "));
+        assertThat(harness.lines("warn")).containsExactly(
+            "Expired <ignore> run.greeting: baseline 1.0.0 is not older than until 1.0.0; remove it.",
+            "Expired <ignore> run.name key default: baseline 1.0.0 is not older than until 0.9; remove it.");
+    }
+
+    @Test
+    void ignoreWithUntilCountsWithALocalBaseline() throws Exception {
+        localBaseline(BREAKING, "minor");
+        set(mojo, "ignores", List.of(new Ignore("run.name", "property", "Prefixed (#1).", "0.1.0")));
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).anyMatch(line -> line.endsWith(" - ignored: Prefixed (#1)."))
+            .contains("Needs: minor (allowed: minor).");
+        assertThat(harness.lines("warn")).isEmpty();
+    }
+
+    @Test
     void invalidIgnoreIsAnError() {
         set(mojo, "baselineVersion", "1.0.0");
         set(mojo, "ignores", List.of(new Ignore("run.name", null, " ")));
