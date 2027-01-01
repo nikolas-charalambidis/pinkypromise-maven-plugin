@@ -61,7 +61,7 @@ mvn process-classes pinkypromise:dump                                           
 | `newContract` | `pinkypromise.new` | compare | | The new contract, e.g. of a pull request, in the same forms. Required. |
 | `skip` | `pinkypromise.skip` | all | `false` | Skip. |
 
-`embed` takes only `skip`; it always writes to `${project.build.outputDirectory}/META-INF/pinkypromise/plugin-contract.txt`, where `check` looks for it.
+`embed` takes only `skip`; it always writes to `${project.build.outputDirectory}/META-INF/pinkypromise/plugin-contract.txt`, where `check` looks for it. In the same build, `check` reuses that file as the current contract when it is at least as new as `plugin.xml` (`descriptor`), instead of reading the classes again, so a type that cannot be loaded is warned about once; otherwise `check` reads the classes itself.
 
 `allowedLevel` and `targetVersion` are mutually exclusive. With a local `baseline` the baseline version is unknown, so `allowedLevel` is required.
 
@@ -227,7 +227,7 @@ To have nested configuration compared, write it from the plugin's own build as a
 
 ## Reports
 
-`check` logs which contract of the baseline it read (`Baseline contract: META-INF/pinkypromise/plugin-contract.txt in ...jar.`), the [extra sections](contract-file.md#extra-sections) it compares (`Extra sections compared: pattern.`), one line per change, and a `Not comparable with ...` line for the keys only one of the contracts can have (see [Embedded contract](contract-file.md#embedded-contract)); it writes `pinkypromise-report.md` and `pinkypromise-report.json` to `outputDirectory`. On GitHub Actions the Markdown report is appended to the job summary.
+`check` logs which contract of the baseline it read (`Baseline contract: META-INF/pinkypromise/plugin-contract.txt in ...jar.`), that it reused the contract `embed` wrote in this build (`Current contract: META-INF/pinkypromise/plugin-contract.txt, embedded in this build.`), the [extra sections](contract-file.md#extra-sections) it compares (`Extra sections compared: pattern.`), one line per change, and a `Not comparable with ...` line for the keys only one of the contracts can have (see [Embedded contract](contract-file.md#embedded-contract)); it writes `pinkypromise-report.md` and `pinkypromise-report.json` to `outputDirectory`. On GitHub Actions the Markdown report is appended to the job summary.
 
 After the verdict, `check` suggests the next version: the baseline version raised by the level the changes need, from its numeric `X.Y.Z` (qualifiers dropped, missing parts 0). None or patch gives `X.Y.(Z+1)`, minor `X.(Y+1).0`, major `(X+1).0.0`; below 1.0.0 with `zeroMajorAllowsBreaking`, major gives `0.(Y+1).0`. It is logged (`Next version: 1.3.0.`), written below the verdict in the Markdown report, and as `nextVersion` in the JSON report. With a local `baseline` and no exact `baselineVersion` the baseline version is unknown, so there is no next version: no line and no `nextVersion` field.
 

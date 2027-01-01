@@ -12,7 +12,10 @@ import dev.nichar.pinkypromise.compare.Change;
 import dev.nichar.pinkypromise.compare.ContractComparator;
 import dev.nichar.pinkypromise.compare.Level;
 import dev.nichar.pinkypromise.compare.Versions;
+import dev.nichar.pinkypromise.contract.ClassReader;
 import dev.nichar.pinkypromise.contract.Contract;
+import dev.nichar.pinkypromise.contract.ContractFormat;
+import dev.nichar.pinkypromise.contract.DescriptorReader;
 import dev.nichar.pinkypromise.contract.Kind;
 import dev.nichar.pinkypromise.contract.Sections;
 import dev.nichar.pinkypromise.report.Report;
@@ -88,7 +91,7 @@ public class CheckMojo extends AbstractContractFileMojo {
 
     /**
      * The project's classes and runtime dependencies, to read the constants of enum parameters, which a baseline's
-     * embedded contract carries.
+     * embedded contract carries. Not read when {@code pinkypromise:embed} wrote the contract in this build.
      */
     @Parameter(defaultValue = "${project.runtimeClasspathElements}", readonly = true, required = true)
     private List<String> classpathElements = List.of();
@@ -270,7 +273,7 @@ public class CheckMojo extends AbstractContractFileMojo {
         }
         Level allowed = allowed(version);
         Contract old = baselineContract(version);
-        Contract current = withSections(currentContract(classpathElements));
+        Contract current = withSections(builtContract());
         logSections(old, current);
         List<Ignore> active = activeIgnores(version);
         List<Change> changes = new ArrayList<>(ContractComparator.compare(old, current, active));
@@ -502,6 +505,60 @@ public class CheckMojo extends AbstractContractFileMojo {
             getLog().debug("Baseline " + coordinates + ": " + file);
         }
         return ContractFiles.read(getLog(), "Baseline", file);
+    }
+
+    /**
+     * Returns the current contract with the part that needs the plugin's classes. When {@code pinkypromise:embed} wrote
+     * it in this build, at least as late as the plugin descriptor, it is reused, so the classes are not read twice and
+     * a type that cannot be loaded is warned about once; otherwise the classes are read.
+     */
+    private Contract builtContract() throws MojoExecutionException {
+        Path embedded = freshEmbeddedContract();
+        if (embedded != null) {
+            try {
+                Contract contract = ContractFormat.parse(Files.readString(embedded, StandardCharsets.UTF_8));
+                if (ClassReader.SCHEMA.equals(contract.schema())) {
+                    getLog().info("Current contract: " + DescriptorReader.EMBEDDED_PATH + ", embedded in this build.");
+                    return contract;
+                }
+                getLog().debug("The embedded contract " + embedded + " has other keys than this version writes; "
+                    + "reading the classes.");
+            } catch (IOException | IllegalArgumentException e) {
+                getLog().debug("Cannot read the embedded contract " + embedded + ", reading the classes: "
+                    + e.getMessage());
+            }
+        }
+        return currentContract(classpathElements);
+    }
+
+    /**
+     * Returns the contract that {@code pinkypromise:embed} wrote to the build output, when it is at least as new as the
+     * plugin descriptor, so it was written from it.
+     *
+     * @return the file, or {@code null} when it is missing or older than the descriptor
+     */
+    private Path freshEmbeddedContract() {
+        String output = project.getBuild().getOutputDirectory();
+        if (output == null || !descriptor.isFile()) {
+            return null;
+        }
+        Path file = Path.of(output).resolve(DescriptorReader.EMBEDDED_PATH);
+        if (!Files.isRegularFile(file)) {
+            getLog().debug("No embedded contract at " + file + "; reading the classes.");
+            return null;
+        }
+        try {
+            if (Files.getLastModifiedTime(file).compareTo(Files.getLastModifiedTime(descriptor.toPath())) < 0) {
+                getLog().debug("The embedded contract " + file + " is older than " + descriptor
+                    + "; reading the classes.");
+                return null;
+            }
+        } catch (IOException e) {
+            getLog().debug("Cannot read the time of " + file + "; reading the classes: " + e.getMessage());
+            return null;
+        }
+        getLog().debug("Reusing the embedded contract " + file + " of this build.");
+        return file;
     }
 
     /** Returns the current contract with the extra sections the build wrote to {@code sectionsDirectory}. */
