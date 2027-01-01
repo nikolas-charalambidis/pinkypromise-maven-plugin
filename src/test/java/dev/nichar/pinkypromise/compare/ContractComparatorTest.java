@@ -151,6 +151,8 @@ class ContractComparatorTest {
         "plugin demo requiredMavenVersion=3.6.3|plugin demo|MINOR",
         "plugin demo requiredMavenVersion=3.6.3|plugin demo requiredMavenVersion=3.9.0|MAJOR",
         "plugin demo requiredMavenVersion=3.9.0|plugin demo requiredMavenVersion=3.6.3|MINOR",
+        "plugin demo requiredMavenVersion=4.0.0-rc-4|plugin demo requiredMavenVersion=4.0.0|MAJOR",
+        "plugin demo requiredMavenVersion=3.9|plugin demo requiredMavenVersion=3.9.0|PATCH",
         "plugin demo goalPrefix=demo|plugin demo goalPrefix=dm|MAJOR",
         "plugin demo|plugin renamed|MAJOR",
         // Enum constants.

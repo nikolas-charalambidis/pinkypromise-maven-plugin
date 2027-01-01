@@ -545,6 +545,21 @@ class CheckMojoTest {
     }
 
     @Test
+    void dottedQualifierBelowTheTargetIsKept() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("1.0.0", "1.0.1.CR1", "1.0.1", "1.0.1.sp1");
+        set(mojo, "baselineVersion", "[0,)");
+        set(mojo, "targetVersion", "1.0.1");
+        set(mojo, "preReleasePattern", ".*-SNAPSHOT");
+        set(mojo, "failOnViolation", false);
+
+        mojo.execute();
+
+        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.0.1.CR1");
+        assertThat(harness.lines("info")).contains("Baseline: 1.0.1.CR1, the highest release in [0,).");
+    }
+
+    @Test
     void invalidPreReleasePatternFails() {
         rangeVersions = List.of("1.0.0");
         set(mojo, "baselineVersion", "[0,)");

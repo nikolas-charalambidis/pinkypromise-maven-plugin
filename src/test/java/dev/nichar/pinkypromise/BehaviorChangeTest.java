@@ -42,6 +42,19 @@ class BehaviorChangeTest {
         assertThat(FAIL_ON_WARNINGS.toChange(baseline)).isNull();
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "2.0.0.CR1", "2.0.0-SNAPSHOT" })
+    void countsWhileTheBaselineIsAPreReleaseOfSince(String baseline) {
+        assertThat(FAIL_ON_WARNINGS.toChange(baseline)).isNotNull();
+    }
+
+    @Test
+    void stopsCountingFromAServicePackOfSince() {
+        assertThat(FAIL_ON_WARNINGS.toChange("2.0.0.sp1")).isNull();
+        assertThat(FAIL_ON_WARNINGS.toChange("2.0.0.Final")).isNull();
+    }
+
     @Test
     void countsWhenTheBaselineVersionIsUnknown() {
         assertThat(FAIL_ON_WARNINGS.toChange(null)).isNotNull();

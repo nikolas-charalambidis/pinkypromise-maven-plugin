@@ -24,7 +24,8 @@ class VersionsTest {
         "1.1, 1.2, MINOR",
         "0.3.0, 0.3.1, PATCH",
         "0.3.0, 0.4.0, MINOR",
-        "0.3.0, 1.0.0, MAJOR" })
+        "0.3.0, 1.0.0, MAJOR",
+        "1.0.1.CR1, 1.0.1, PATCH" })
     void allowedLevel(String baseline, String target, Level expected) {
         assertThat(Versions.allowedLevel(baseline, target)).isEqualTo(expected);
     }
@@ -61,7 +62,9 @@ class VersionsTest {
 
     @ParameterizedTest
     @CsvSource({
-        "3.6.3, 3.9.0, -1", "3.9, 3.9.0, 0", "4.0.0-rc-4, 3.9.9, 1", "3.10.0, 3.9.0, 1" })
+        "3.6.3, 3.9.0, -1", "3.9, 3.9.0, 0", "4.0.0-rc-4, 3.9.9, 1", "3.10.0, 3.9.0, 1", "1.0.1.CR1, 1.0.1, -1",
+        "1.0.1, 1.0.1.sp1, -1", "1.0.1.CR1, 1.0.1.sp1, -1", "1.0.1.Final, 1.0.1, 0", "1.0, 1.0.0, 0",
+        "1.0.1-SNAPSHOT, 1.0.1, -1", "4.0.0-rc-4, 4.0.0, -1", "' 1.2.0 ', 1.2.0, 0" })
     void compare(String a, String b, int sign) {
         assertThat(Integer.signum(Versions.compare(a, b))).isEqualTo(sign);
     }

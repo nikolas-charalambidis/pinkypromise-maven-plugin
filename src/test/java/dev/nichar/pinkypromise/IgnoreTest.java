@@ -74,6 +74,15 @@ class IgnoreTest {
     }
 
     @Test
+    void dottedQualifiersFollowMavenOrdering() {
+        Ignore ignore = new Ignore("a", null, "why", "1.2.0");
+
+        assertThat(ignore.expired("1.2.0.CR1")).isFalse();
+        assertThat(ignore.expired("1.2.0.Final")).isTrue();
+        assertThat(ignore.expired("1.2.0.sp1")).isTrue();
+    }
+
+    @Test
     void untilIsAVersion() {
         assertThatThrownBy(() -> new Ignore("a", null, "why", "next").validate())
             .hasMessage("The <until> of the <ignore> of 'a' is not a version: next");
