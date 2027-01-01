@@ -618,6 +618,26 @@ class PinkypromiseIT {
     }
 
     /**
+     * The custom rule {@code dependabot/*} with {@code skip}: the check is skipped, although the added parameter would
+     * fail against any baseline with {@code patch}.
+     */
+    @MavenTest
+    @Order(22)
+    @MavenProjectSources(sources = NEXT_RELEASE)
+    @MavenGoal("verify")
+    @MavenProfile("branch-rules")
+    @SystemProperty(value = "pinkypromise.baseBranch", content = "dependabot/maven/foo")
+    @SystemProperty(value = "pinkypromise.allowedLevel", content = "patch")
+    void branch_rules_skip(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .contains("Skipped: the branch rule 'dependabot/*' matches the base branch dependabot/maven/foo "
+                + "(pinkypromise.baseBranch).")
+            .noneMatch(line -> line.startsWith("Baseline") || line.startsWith("Plugin contract compared"));
+    }
+
+    /**
      * Installs release 1.0.0 of a plugin with an enum parameter and its contract embedded, with the enum constants, for
      * {@link #enum_constants_are_compared}.
      */

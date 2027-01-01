@@ -34,6 +34,57 @@ class BranchRulesTest {
         return new BranchRule(branch, baseline, "patch", null);
     }
 
+    private static BranchRule skipping(String branch) {
+        BranchRule rule = new BranchRule(branch, null, null, null);
+        rule.setSkip(true);
+        return rule;
+    }
+
+    @Test
+    void skipRuleSkipsTheCheck() {
+        List<BranchRule> rules = List.of(skipping(" dependabot/* "), new BranchRule("*", "[0,)", "minor", ".*"));
+
+        Derivation derivation = new BranchRules(rules).derive(inputs("dependabot/maven/foo", "2.0.0"));
+
+        assertThat(derivation.skip()).isTrue();
+        assertThat(derivation.derived()).isFalse();
+        assertThat(derivation.baselineVersion()).isNull();
+        assertThat(derivation.allowedLevel()).isNull();
+        assertThat(derivation.summary()).isEqualTo(
+            "Skipped: the branch rule 'dependabot/*' matches the base branch dependabot/maven/foo (test).");
+        assertThat(milestoneReads).hasValue(0);
+    }
+
+    @Test
+    void skipRuleAppliesOnlyWhenItIsTheFirstMatch() {
+        List<BranchRule> rules = List.of(rule("docs/{X}.x", "[{X},{X+1})"), skipping("docs/*"),
+            new BranchRule("*", "[0,)", "minor", null));
+
+        assertThat(derive(rules, "docs/1.x").skip()).isFalse();
+        assertThat(derive(rules, "docs/1.x").baselineVersion()).isEqualTo("[1,2)");
+        assertThat(derive(rules, "docs/readme").skip()).isTrue();
+        assertThat(derive(rules, "master").skip()).isFalse();
+        assertThat(derive(rules, "master").baselineVersion()).isEqualTo("[0,)");
+    }
+
+    @Test
+    void skipRuleHasOnlyABranch() {
+        BranchRule baseline = new BranchRule("docs/*", "[0,)", null, null);
+        baseline.setSkip(true);
+        assertInvalid(baseline, "The <branchRule> of the branch 'docs/*' has <skip>, so it cannot have a <baseline>");
+        BranchRule level = new BranchRule("docs/*", " ", "minor", null);
+        level.setSkip(true);
+        assertInvalid(level, "The <branchRule> of the branch 'docs/*' has <skip>, so it cannot have an "
+            + "<allowedLevel>");
+        BranchRule milestone = new BranchRule("docs/*", null, null, ".*");
+        milestone.setSkip(true);
+        assertInvalid(milestone, "The <branchRule> of the branch 'docs/*' has <skip>, so it cannot have a "
+            + "<majorMilestone>");
+        assertInvalid(skipping(null), "<branchRule> 1 needs a <branch>");
+        assertInvalid(skipping("{Z}/*"),
+            "The <branchRule> of the branch '{Z}/*' has the unknown placeholder {Z} in its <branch>; use {X} or {Y}");
+    }
+
     @Test
     void defaultReleaseBranchAllowsPatchOfItsLine() {
         Derivation derivation = new BranchRules(List.of()).derive(inputs("release/1.1.x", "3.0.0"));
@@ -204,5 +255,8 @@ class BranchRulesTest {
         assertThat(BranchRules.DEFAULTS.get(1)).hasSameHashCodeAs(new BranchRule("*", "[0,)", "minor",
             "\\d+\\.0\\.0")).isNotEqualTo(rule("*", "[0,)")).isNotEqualTo("*");
         assertThat(new BranchRule().getBranch()).isNull();
+        assertThat(new BranchRule().isSkip()).isFalse();
+        assertThat(skipping("docs/*")).hasToString("docs/*: skip").isEqualTo(skipping("docs/*"))
+            .hasSameHashCodeAs(skipping("docs/*")).isNotEqualTo(new BranchRule("docs/*", null, null, null));
     }
 }

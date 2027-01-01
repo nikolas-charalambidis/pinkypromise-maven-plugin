@@ -660,6 +660,41 @@ class CheckMojoTest {
             "No baseline set, check skipped: set pinkypromise.baselineVersion to a release or a range such as [0,), or pinkypromise.baseline to a local file.");
     }
 
+    private static List<BranchRule> skippingDependabot() {
+        BranchRule dependabot = new BranchRule("dependabot/*", null, null, null);
+        dependabot.setSkip(true);
+        return List.of(dependabot, new BranchRule("*", "[0,)", "minor", null));
+    }
+
+    @Test
+    void skippingBranchRuleSkipsTheCheck() throws Exception {
+        pullRequest("dependabot/maven/foo");
+        set(mojo, "branchRules", skippingDependabot());
+        set(mojo, "allowedLevel", "patch");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).containsExactly(
+            "Skipped: the branch rule 'dependabot/*' matches the base branch dependabot/maven/foo (GITHUB_BASE_REF).");
+        assertThat(range.get()).isNull();
+        assertThat(dir.resolve("out")).doesNotExist();
+    }
+
+    @Test
+    void explicitBaselineWinsOverASkippingBranchRule() throws Exception {
+        baselineJar = jar();
+        set(mojo, "baseBranch", "dependabot/maven/foo");
+        set(mojo, "branchRules", skippingDependabot());
+        set(mojo, "baselineVersion", "1.0.0");
+        set(mojo, "targetVersion", "1.1.0");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains("Branch rules: the branch rule 'dependabot/*' matches the base "
+            + "branch dependabot/maven/foo (pinkypromise.baseBranch), but pinkypromise.baselineVersion is set, so the "
+            + "check runs.", "Needs: minor (allowed: minor).");
+    }
+
     @Test
     void explicitVersionsWinOverTheBranchRules() throws Exception {
         baselineJar = jar();

@@ -18,6 +18,11 @@ import java.util.Objects;
  *     &lt;allowedLevel&gt;patch&lt;/allowedLevel&gt;
  * &lt;/branchRule&gt;
  * </pre>
+ *
+ * <p>
+ * A rule with {@code <skip>true</skip>} skips the check on the branches it matches, e.g. {@code dependabot/*}; it has
+ * only a {@code branch}.
+ * </p>
  */
 public class BranchRule {
 
@@ -29,15 +34,18 @@ public class BranchRule {
 
     /**
      * The baseline version or range, e.g. {@code [{X}.{Y},{X}.{Y+1})}: {@code {X}}, {@code {Y}}, {@code {X+1}} and
-     * {@code {Y+1}} are replaced by the numbers the branch captured. Mandatory.
+     * {@code {Y+1}} are replaced by the numbers the branch captured. Mandatory, unless the rule skips the check.
      */
     private String baseline;
 
-    /** The allowed level: {@code patch}, {@code minor} or {@code major}. Mandatory. */
+    /** The allowed level: {@code patch}, {@code minor} or {@code major}. Mandatory, unless the rule skips the check. */
     private String allowedLevel;
 
     /** A regular expression of the milestone that raises the allowed level to {@code major}, e.g. {@code \d+\.0\.0}. */
     private String majorMilestone;
+
+    /** Skips the check on the branches the rule matches; such a rule has no other element than {@code branch}. */
+    private boolean skip;
 
     /**
      * Creates an empty rule, for the Maven configuration.
@@ -97,8 +105,29 @@ public class BranchRule {
         return majorMilestone;
     }
 
+    /**
+     * Tells whether the rule skips the check.
+     *
+     * @return {@code true} to skip the check on the branches the rule matches
+     */
+    public boolean isSkip() {
+        return skip;
+    }
+
+    /**
+     * Sets whether the rule skips the check.
+     *
+     * @param skip {@code true} to skip the check on the branches the rule matches
+     */
+    public void setSkip(boolean skip) {
+        this.skip = skip;
+    }
+
     @Override
     public String toString() {
+        if (skip) {
+            return branch + ": skip";
+        }
         return branch + ": " + baseline + ", " + allowedLevel + (majorMilestone == null ? ""
             : ", major on milestone " + majorMilestone);
     }
@@ -107,11 +136,11 @@ public class BranchRule {
     public boolean equals(Object o) {
         return o instanceof BranchRule other && Objects.equals(branch, other.branch)
             && Objects.equals(baseline, other.baseline) && Objects.equals(allowedLevel, other.allowedLevel)
-            && Objects.equals(majorMilestone, other.majorMilestone);
+            && Objects.equals(majorMilestone, other.majorMilestone) && skip == other.skip;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(branch, baseline, allowedLevel, majorMilestone);
+        return Objects.hash(branch, baseline, allowedLevel, majorMilestone, skip);
     }
 }

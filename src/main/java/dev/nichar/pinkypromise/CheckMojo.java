@@ -154,7 +154,8 @@ public class CheckMojo extends AbstractContractFileMojo {
 
     /**
      * The rules that map the base branch to the baseline and the allowed level; the first whose {@code branch} matches
-     * wins. Not set: {@code release/{X}.{Y}.x} gives {@code [{X}.{Y},{X}.{Y+1})} and {@code patch}, any other branch
+     * wins, and one with {@code skip} skips the check. Not set: {@code release/{X}.{Y}.x} gives
+     * {@code [{X}.{Y},{X}.{Y+1})} and {@code patch}, any other branch
      * {@code [0,)} and {@code minor}, or {@code major} with a milestone {@code X.0.0}.
      */
     @Parameter
@@ -228,7 +229,9 @@ public class CheckMojo extends AbstractContractFileMojo {
 
     @Override
     protected void run() throws MojoExecutionException, MojoFailureException {
-        applyBranchRules();
+        if (applyBranchRules()) {
+            return;
+        }
         if (isBlank(baselineVersion) && baseline == null) {
             getLog().info("No baseline set, check skipped: set pinkypromise.baselineVersion to a release or a range "
                 + "such as [0,), or pinkypromise.baseline to a local file.");
@@ -274,25 +277,37 @@ public class CheckMojo extends AbstractContractFileMojo {
 
     /**
      * Sets {@code baselineVersion} and {@code allowedLevel} from the branch rules, unless they are set explicitly.
-     * Without {@code baseBranch} and {@code ci}, nothing is derived.
+     * Without {@code baseBranch} and {@code ci}, nothing is derived. A matching rule with {@code skip} skips the check,
+     * unless a baseline is set explicitly.
+     *
+     * @return {@code true} when a branch rule skips the check
      */
-    private void applyBranchRules() throws MojoExecutionException {
+    private boolean applyBranchRules() throws MojoExecutionException {
         BranchRules.Derivation derivation;
         try {
             BranchRules rules = new BranchRules(branchRules);
             if (isBlank(baseBranch) && isBlank(ci)) {
-                return;
+                return false;
             }
             derivation = rules.derive(Inputs.resolve(baseBranch, milestone, ci, environment, getLog()::warn));
         } catch (IllegalArgumentException e) {
             throw new MojoExecutionException(e.getMessage(), e);
         }
-        getLog().info(derivation.summary());
-        if (!derivation.derived()) {
-            return;
-        }
         String explicitBaseline = baseline != null ? "pinkypromise.baseline"
             : isBlank(baselineVersion) ? null : "pinkypromise.baselineVersion";
+        if (derivation.skip()) {
+            if (explicitBaseline == null) {
+                getLog().info(derivation.summary());
+                return true;
+            }
+            getLog().info(BRANCH_RULES + derivation.reason() + ", but " + explicitBaseline + " is set, so the check "
+                + "runs.");
+            return false;
+        }
+        getLog().info(derivation.summary());
+        if (!derivation.derived()) {
+            return false;
+        }
         if (explicitBaseline == null) {
             baselineVersion = derivation.baselineVersion();
         } else {
@@ -305,6 +320,7 @@ public class CheckMojo extends AbstractContractFileMojo {
         } else {
             getLog().info(BRANCH_RULES + explicitLevel + " is set, it wins over the derived allowed level.");
         }
+        return false;
     }
 
     /**

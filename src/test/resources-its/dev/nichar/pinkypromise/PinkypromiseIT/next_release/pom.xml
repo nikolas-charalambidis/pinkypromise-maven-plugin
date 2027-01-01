@@ -123,6 +123,10 @@
                         <configuration>
                             <branchRules>
                                 <branchRule>
+                                    <branch>dependabot/*</branch>
+                                    <skip>true</skip>
+                                </branchRule>
+                                <branchRule>
                                     <branch>maintenance-{X}.{Y}</branch>
                                     <baseline>[{X}.{Y},{X}.{Y+1})</baseline>
                                     <allowedLevel>patch</allowedLevel>

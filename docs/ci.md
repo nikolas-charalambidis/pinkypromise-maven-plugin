@@ -94,6 +94,10 @@ Other branch names, such as `develop` and `support/X.x`, need their own rules in
     <configuration>
         <branchRules>
             <branchRule>
+                <branch>dependabot/*</branch>
+                <skip>true</skip>                  <!-- pushes to Dependabot's branches: no check -->
+            </branchRule>
+            <branchRule>
                 <branch>support/{X}.x</branch>
                 <baseline>[{X},{X+1})</baseline>   <!-- the latest release of the major version -->
                 <allowedLevel>patch</allowedLevel>
