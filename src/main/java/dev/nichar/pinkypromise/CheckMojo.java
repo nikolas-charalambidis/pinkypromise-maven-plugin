@@ -76,6 +76,9 @@ public class CheckMojo extends AbstractContractFileMojo {
     /** The prefix of the log lines of the branch rules. */
     private static final String BRANCH_RULES = "Branch rules: ";
 
+    /** The qualifier of a SNAPSHOT version. */
+    private static final String SNAPSHOT = "-SNAPSHOT";
+
     /** The title of the GitHub annotations. */
     private static final String ANNOTATION_TITLE = "Plugin contract";
 
@@ -94,7 +97,8 @@ public class CheckMojo extends AbstractContractFileMojo {
      * The released version to compare with, resolved as {@code groupId:artifactId:jar:version} from the repositories.
      * A version range such as {@code [1.1,1.2)} or {@code [0,)} selects the highest release in it: pre-releases
      * ({@code -SNAPSHOT}, {@code -rc1}, {@code .CR1}, see {@code preReleasePattern}) are left out, and so are versions
-     * not lower than the target version when the allowed level comes from it. An empty range, e.g. before the first
+     * not lower than the target version: {@code targetVersion}, or the project version unless it is a SNAPSHOT and
+     * {@code allowedLevel} is set (by the branch rules or explicitly). An empty range, e.g. before the first
      * release of a line, skips the check.
      */
     @Parameter(property = "pinkypromise.baselineVersion")
@@ -373,7 +377,7 @@ public class CheckMojo extends AbstractContractFileMojo {
         } catch (VersionRangeResolutionException e) {
             throw new MojoExecutionException("Cannot resolve the versions " + coordinates + ": " + e.getMessage(), e);
         }
-        String target = isBlank(allowedLevel) ? target() : null;
+        String target = ceiling();
         boolean lowerThanTargetOnly = false;
         for (int i = versions.size() - 1; i >= 0; i--) {
             String candidate = versions.get(i).toString();
@@ -389,9 +393,31 @@ public class CheckMojo extends AbstractContractFileMojo {
         }
         if (lowerThanTargetOnly) {
             throw new MojoExecutionException("No release in " + range + " is lower than the target version " + target
-                + "; set pinkypromise.targetVersion (e.g. 1.2.0) or pinkypromise.allowedLevel");
+                + "; " + lowerThanTargetAdvice(target));
         }
         return null;
+    }
+
+    /**
+     * Returns the version that a baseline from a range must be lower than: the target version when it is a release,
+     * so a build of a version that is already released (e.g. a re-run of the release) does not compare with itself.
+     * When the allowed level comes from the step to the target version, that step needs a lower baseline, so the target
+     * version counts even when it is a SNAPSHOT.
+     *
+     * @return the version, or {@code null} for none: a SNAPSHOT project version, e.g. the CI-friendly
+     * {@code 0.0.0-SNAPSHOT}, with {@code allowedLevel} set and no {@code targetVersion}
+     */
+    private String ceiling() {
+        String target = target();
+        return isBlank(allowedLevel) || !isBlank(targetVersion) || !target.endsWith(SNAPSHOT) ? target : null;
+    }
+
+    private String lowerThanTargetAdvice(String target) {
+        if (target.endsWith(SNAPSHOT) && isBlank(targetVersion)) {
+            return "set pinkypromise.targetVersion (e.g. 1.2.0) or pinkypromise.allowedLevel";
+        }
+        return "is " + target + " released already? Raise " + (isBlank(targetVersion) ? "the project version"
+            : "pinkypromise.targetVersion") + ", or set pinkypromise.baselineVersion to a lower release";
     }
 
     private Pattern preReleasePattern() throws MojoExecutionException {

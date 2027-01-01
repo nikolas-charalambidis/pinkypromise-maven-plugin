@@ -570,7 +570,20 @@ class CheckMojoTest {
     }
 
     @Test
-    void rangeWithAnAllowedLevelIsNotLimitedByTheTarget() throws Exception {
+    void rangeWithAnAllowedLevelAndASnapshotIsNotLimited() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("1.0.0", "1.1.0");
+        mojo.project.setVersion("0.0.0-SNAPSHOT");
+        set(mojo, "baselineVersion", "[1.0,)");
+        set(mojo, "allowedLevel", "minor");
+
+        mojo.execute();
+
+        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.1.0");
+    }
+
+    @Test
+    void rangeWithAnAllowedLevelSkipsTheReleasedProjectVersion() throws Exception {
         baselineJar = jar();
         rangeVersions = List.of("1.0.0", "1.1.0");
         set(mojo, "baselineVersion", "[1.0,)");
@@ -578,7 +591,22 @@ class CheckMojoTest {
 
         mojo.execute();
 
-        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.1.0");
+        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.0.0");
+        assertThat(harness.lines("info")).contains("Baseline: 1.0.0, the highest release in [1.0,).");
+    }
+
+    @Test
+    void rangeWithATargetVersionSkipsItWithASnapshot() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("1.0.0", "1.1.0", "1.2.0");
+        mojo.project.setVersion("0.0.0-SNAPSHOT");
+        set(mojo, "baselineVersion", "[1.0,)");
+        set(mojo, "targetVersion", "1.1.0");
+
+        mojo.execute();
+
+        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.0.0");
+        assertThat(harness.lines("info")).contains("Needs: minor (allowed: minor).");
     }
 
     @Test
@@ -894,8 +922,56 @@ class CheckMojoTest {
         set(mojo, "baselineVersion", "[1.1,)");
 
         assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class).hasMessage(
-            "No release in [1.1,) is lower than the target version 1.1.0; set pinkypromise.targetVersion (e.g. 1.2.0) "
-                + "or pinkypromise.allowedLevel");
+            "No release in [1.1,) is lower than the target version 1.1.0; is 1.1.0 released already? Raise the "
+                + "project version, or set pinkypromise.baselineVersion to a lower release");
+    }
+
+    @Test
+    void rangeWithOnlyNewerReleasesThanTheTargetVersionIsAnError() {
+        rangeVersions = List.of("1.1.0", "1.2.0");
+        set(mojo, "baselineVersion", "[1.1,)");
+        set(mojo, "targetVersion", "1.1.0");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class).hasMessage(
+            "No release in [1.1,) is lower than the target version 1.1.0; is 1.1.0 released already? Raise "
+                + "pinkypromise.targetVersion, or set pinkypromise.baselineVersion to a lower release");
+    }
+
+    @Test
+    void rangeWithOnlyNewerReleasesThanASnapshotIsAnError() {
+        rangeVersions = List.of("1.1.0", "1.2.0");
+        mojo.project.setVersion("0.0.0-SNAPSHOT");
+        set(mojo, "baselineVersion", "[1.1,)");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class).hasMessage(
+            "No release in [1.1,) is lower than the target version 0.0.0-SNAPSHOT; set pinkypromise.targetVersion "
+                + "(e.g. 1.2.0) or pinkypromise.allowedLevel");
+    }
+
+    @Test
+    void branchRulesSkipTheReleasedProjectVersion() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("1.0.0", "1.1.0");
+        pullRequest("master");
+
+        mojo.execute();
+
+        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.0.0");
+        assertThat(harness.lines("info")).contains("Baseline: 1.0.0, the highest release in [0,).",
+            "Plugin contract compared with 1.0.0: 1 change(s).", "Needs: minor (allowed: minor).");
+    }
+
+    @Test
+    void branchRulesWithASnapshotKeepTheHighestRelease() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("1.0.0", "1.1.0");
+        mojo.project.setVersion("0.0.0-SNAPSHOT");
+        pullRequest("master");
+
+        mojo.execute();
+
+        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.1.0");
+        assertThat(harness.lines("info")).contains("Baseline: 1.1.0, the highest release in [0,).");
     }
 
     @Test
