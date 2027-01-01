@@ -81,8 +81,8 @@ class BranchRulesTest {
         assertInvalid(milestone, "The <branchRule> of the branch 'docs/*' has <skip>, so it cannot have a "
             + "<majorMilestone>");
         assertInvalid(skipping(null), "<branchRule> 1 needs a <branch>");
-        assertInvalid(skipping("{Z}/*"),
-            "The <branchRule> of the branch '{Z}/*' has the unknown placeholder {Z} in its <branch>; use {X} or {Y}");
+        assertInvalid(skipping("{W}/*"), "The <branchRule> of the branch '{W}/*' has the unknown placeholder {W} in "
+            + "its <branch>; use {X}, {Y} or {Z}");
     }
 
     @Test
@@ -170,6 +170,15 @@ class BranchRulesTest {
     }
 
     @Test
+    void zCapturesThePatchNumber() {
+        List<BranchRule> rules = List.of(rule("hotfix/{X}.{Y}.{Z}", "{X}.{Y}.{Z}"), rule("next/{Z}", "[{Z},{Z+1})"));
+
+        assertThat(derive(rules, "hotfix/1.2.3").baselineVersion()).isEqualTo("1.2.3");
+        assertThat(derive(rules, "hotfix/1.2.x").derived()).isFalse();
+        assertThat(derive(rules, "next/09").baselineVersion()).isEqualTo("[9,10)");
+    }
+
+    @Test
     void capturedNumbersAreDigits() {
         List<BranchRule> rules = List.of(rule("release/{X}.{Y}.x", "[{X}.{Y},)"));
 
@@ -227,12 +236,22 @@ class BranchRulesTest {
         assertInvalid(new BranchRule("dev", "[0,)", "minor", "(2"), "The <branchRule> of the branch 'dev' has an "
             + "invalid <majorMilestone>: Unclosed group");
         assertInvalid(rule("{X}.{X}.x", "[0,)"), "The <branchRule> of the branch '{X}.{X}.x' has {X} more than once");
-        assertInvalid(rule("{Z}.x", "[0,)"),
-            "The <branchRule> of the branch '{Z}.x' has the unknown placeholder {Z} in its <branch>; use {X} or {Y}");
+        assertInvalid(rule("{W}.x", "[0,)"),
+            "The <branchRule> of the branch '{W}.x' has the unknown placeholder {W} in "
+                + "its <branch>; use {X}, {Y} or {Z}");
         assertInvalid(rule("{X+1}.x", "[0,)"), "The <branchRule> of the branch '{X+1}.x' has the unknown placeholder "
-            + "{X+1} in its <branch>; use {X} or {Y}");
+            + "{X+1} in its <branch>; use {X}, {Y} or {Z}");
+        assertInvalid(rule("{Z+1}.x", "[0,)"), "The <branchRule> of the branch '{Z+1}.x' has the unknown placeholder "
+            + "{Z+1} in its <branch>; use {X}, {Y} or {Z}");
         assertInvalid(rule("{X}.x", "[{X}.{Y-1},)"), "The <branchRule> of the branch '{X}.x' has the unknown "
-            + "placeholder {Y-1} in its <baseline>; use {X}, {Y}, {X+1} or {Y+1}");
+            + "placeholder {Y-1} in its <baseline>; use {X}, {Y}, {Z}, {X+1}, {Y+1} or {Z+1}");
+        assertInvalid(rule("{X}.x", "[{X}.{W},)"), "The <branchRule> of the branch '{X}.x' has the unknown "
+            + "placeholder {W} in its <baseline>; use {X}, {Y}, {Z}, {X+1}, {Y+1} or {Z+1}");
+        assertInvalid(rule("{Z}.{Z}", "[0,)"), "The <branchRule> of the branch '{Z}.{Z}' has {Z} more than once");
+        assertInvalid(rule("{X}.{Y}.x", "[{X}.{Y}.{Z},)"),
+            "The <branchRule> of the branch '{X}.{Y}.x' uses {Z} in its <baseline>, but its <branch> has no {Z}");
+        assertInvalid(rule("{X}.{Y}.x", "[{X}.{Y}.{Z+1},)"),
+            "The <branchRule> of the branch '{X}.{Y}.x' uses {Z+1} in its <baseline>, but its <branch> has no {Z}");
         assertInvalid(rule("{Y}.x", "[{X+1},)"),
             "The <branchRule> of the branch '{Y}.x' uses {X+1} in its <baseline>, but its <branch> has no {X}");
     }

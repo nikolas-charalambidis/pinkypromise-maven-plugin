@@ -135,12 +135,12 @@ With `baseBranch`, or `ci` to read it from the CI, `check` derives `baselineVers
 </configuration>
 ```
 
-- `branch`: `{X}` and `{Y}` capture a version number (digits), each at most once; `*` matches any characters, `/` included; every other character is literal. Mandatory.
-- `baseline`: a version or a [range](#baseline-range); `{X}`, `{Y}`, `{X+1}` and `{Y+1}` are replaced by the captured numbers (`release/1.9.x` gives `[1.9,1.10)`). Mandatory.
+- `branch`: `{X}`, `{Y}` and `{Z}` capture a version number (digits), each at most once; `*` matches any characters, `/` included; every other character is literal. Mandatory.
+- `baseline`: a version or a [range](#baseline-range); `{X}`, `{Y}`, `{Z}`, `{X+1}`, `{Y+1}` and `{Z+1}` are replaced by the captured numbers (`release/1.9.x` gives `[1.9,1.10)`; `hotfix/{X}.{Y}.{Z}` with the baseline `{X}.{Y}.{Z}` makes `hotfix/1.2.3` compare with `1.2.3`). Mandatory.
 - `allowedLevel`: `patch`, `minor` or `major`. Mandatory.
 - `majorMilestone`: optional regular expression; a milestone it matches as a whole raises the rule's level to `major`. The milestone is read only for such a rule.
 - `skip`: `true` skips the check on the branches the rule matches, e.g. `dependabot/*` or `docs/*`, which would otherwise fall through to the `*` rule. The base branch of a pull request is its target, so such a rule matches pushes to these branches, not pull requests from them into `master`. Such a rule has only a `branch`; a `baseline`, `allowedLevel` or `majorMilestone` next to it is an error. `check` logs `Skipped: the branch rule 'dependabot/*' matches the base branch dependabot/maven/foo (GITHUB_BASE_REF).` and does nothing else. An explicit `baselineVersion` or `baseline` wins over it, as over a derived baseline: the check then runs, and `check` logs that it does.
-- Configured rules replace the defaults; keep a `*` rule last for the branches no other rule matches. A rule that is invalid (a missing element, an unknown placeholder, `{Y}` in the baseline without `{Y}` in the branch) fails the build with a message naming it, even when nothing is derived.
+- Configured rules replace the defaults; keep a `*` rule last for the branches no other rule matches. A rule that is invalid (a missing element, an unknown placeholder, `{Y}` or `{Z}` in the baseline without it in the branch) fails the build with a message naming it, even when nothing is derived.
 
 `check` logs where the inputs came from, the rule that matched and what it derived:
 
