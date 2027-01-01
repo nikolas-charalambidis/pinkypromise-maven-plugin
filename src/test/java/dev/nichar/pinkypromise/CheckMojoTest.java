@@ -858,6 +858,54 @@ class CheckMojoTest {
         assertThat(dir.resolve("out")).doesNotExist();
     }
 
+    private static List<BranchRule> skippingDependabotPullRequests() {
+        BranchRule dependabot = new BranchRule("*", null, null, null);
+        dependabot.setSourceBranch("dependabot/*");
+        dependabot.setSkip(true);
+        return List.of(dependabot, new BranchRule("*", "[0,)", "minor", null));
+    }
+
+    @Test
+    void sourceBranchRuleSkipsPullRequestsFromTheCi() throws Exception {
+        pullRequest("master");
+        environment.put("GITHUB_HEAD_REF", "dependabot/maven/foo");
+        set(mojo, "branchRules", skippingDependabotPullRequests());
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).containsExactly("Skipped: the branch rule '* from dependabot/*' matches the "
+            + "base branch master (GITHUB_BASE_REF) with source branch dependabot/maven/foo (GITHUB_HEAD_REF).");
+        assertThat(range.get()).isNull();
+    }
+
+    @Test
+    void pullRequestFromAnotherSourceBranchIsChecked() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("1.0.0");
+        pullRequest("master");
+        environment.put("GITHUB_HEAD_REF", "feature/foo");
+        set(mojo, "branchRules", skippingDependabotPullRequests());
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains(
+            "Branch rules: base branch master (GITHUB_BASE_REF) matches the rule "
+                + "*: baseline [0,), allowed level minor.", "Needs: minor (allowed: minor).");
+    }
+
+    @Test
+    void explicitSourceBranchMatchesTheRules() throws Exception {
+        set(mojo, "baseBranch", "master");
+        set(mojo, "sourceBranch", "dependabot/maven/foo");
+        set(mojo, "branchRules", skippingDependabotPullRequests());
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).containsExactly("Skipped: the branch rule '* from dependabot/*' matches the "
+            + "base branch master (pinkypromise.baseBranch) with source branch dependabot/maven/foo "
+            + "(pinkypromise.sourceBranch).");
+    }
+
     @Test
     void explicitBaselineWinsOverASkippingBranchRule() throws Exception {
         baselineJar = jar();

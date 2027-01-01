@@ -20,6 +20,7 @@ param check.outputDirectory type=java.io.File required=false property=pinkypromi
 param check.preReleasePattern type=java.lang.String required=false property=pinkypromise.preReleasePattern
 param check.sectionsDirectory type=java.io.File required=false property=pinkypromise.sectionsDirectory default=${project.build.outputDirectory}/META-INF/pinkypromise/extra
 param check.skip type=boolean required=false property=pinkypromise.skip default=false
+param check.sourceBranch type=java.lang.String required=false property=pinkypromise.sourceBranch
 param check.targetVersion type=java.lang.String required=false property=pinkypromise.targetVersion
 param check.zeroMajorAllowsBreaking type=boolean required=false property=pinkypromise.zeroMajorAllowsBreaking default=true
 goal compare requiresProject=false aggregator=false threadSafe=true

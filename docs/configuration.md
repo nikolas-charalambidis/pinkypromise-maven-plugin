@@ -46,8 +46,9 @@ mvn process-classes pinkypromise:dump                                           
 | `allowedLevel` | `pinkypromise.allowedLevel` | check, compare | | `patch`, `minor` or `major`, instead of `targetVersion`. `compare` without it only reports. |
 | `zeroMajorAllowsBreaking` | `pinkypromise.zeroMajorAllowsBreaking` | check | `true` | With a baseline in initial development (`0.y.z`), raise the derived allowed level: a minor step of `targetVersion` (`0.1.0` → `0.2.0`) allows major, a patch step minor, and a branch rule's `minor` allows major. A branch rule's `patch` and an explicit `allowedLevel` are kept. `false`: 0.y.z follows the same rules as 1.0.0 and above. See [Allowed level](rules.md#allowed-level). |
 | `baseBranch` | `pinkypromise.baseBranch` | check | | The branch the change goes into: a pull request's target branch, or the pushed branch. The first matching [branch rule](#branch-rules) derives `baselineVersion` and `allowedLevel`. Not set: read from the CI with `ci`. |
-| `milestone` | `pinkypromise.milestone` | check | | The milestone of the change, e.g. `2.0.0`; the first of a rule's `milestones` (then its `majorMilestone`) that matches it raises the allowed level. Not set: read from the CI with `ci`, where the CI has one. |
-| `ci` | `pinkypromise.ci` | check | | Read `baseBranch` and `milestone` from a CI's environment when they are not set: `github`, `gitlab`, `bitbucket`, `azure`, `jenkins`, or `auto` to detect the CI; see [CI setup](ci.md). |
+| `sourceBranch` | `pinkypromise.sourceBranch` | check | | The source branch of a pull request, e.g. `dependabot/maven/foo`. A [branch rule](#branch-rules) with a `sourceBranch` matches only when it is known and matches. Not set: read from the CI with `ci`; a push has none. |
+| `milestone` | `pinkypromise.milestone` | check | | The milestone of the change, e.g. `2.0.0`; the highest level of a rule's `milestones` and `majorMilestone` that match it raises the allowed level. Not set: read from the CI with `ci`, where the CI has one. |
+| `ci` | `pinkypromise.ci` | check | | Read `baseBranch`, `sourceBranch` and `milestone` from a CI's environment when they are not set: `github`, `gitlab`, `bitbucket`, `azure`, `jenkins`, or `auto` to detect the CI; see [CI setup](ci.md). |
 | `branchRules` | | check | `release/{X}.{Y}.x` and `*` | The rules that map the base branch to the baseline and the allowed level, or skip the check; see [Branch rules](#branch-rules). |
 | `ignores` | | check | | Accepted changes; see [Ignores](#ignores). |
 | `behaviorChanges` | | check | | Behavior changes the descriptor cannot show; see [Behavior changes](#behavior-changes). |
@@ -136,11 +137,16 @@ With `baseBranch`, or `ci` to read it from the CI, `check` derives `baselineVers
 ```
 
 - `branch`: `{X}`, `{Y}` and `{Z}` capture a version number (digits), each at most once; `*` matches any characters, `/` included; every other character is literal. Mandatory.
+- `sourceBranch`: optional, the source branch of a pull request, with the same syntax as `branch` except that placeholders are not allowed (only `*`; `{X}` there is an error). A rule with it matches only when the source branch is known (from `sourceBranch` or the CI) and matches, in addition to `branch`; on a push, which has no source branch, it never matches. `check` then logs the source branch too:
+
+  ```
+  [INFO] Branch rules: base branch release/1.2.x (GITHUB_BASE_REF) with source branch hotfix/foo (GITHUB_HEAD_REF) matches the rule release/{X}.{Y}.x from hotfix/*: baseline [1.2,1.3), allowed level patch.
+  ```
 - `baseline`: a version or a [range](#baseline-range); `{X}`, `{Y}`, `{Z}`, `{X+1}`, `{Y+1}` and `{Z+1}` are replaced by the captured numbers (`release/1.9.x` gives `[1.9,1.10)`; `hotfix/{X}.{Y}.{Z}` with the baseline `{X}.{Y}.{Z}` makes `hotfix/1.2.3` compare with `1.2.3`). Mandatory.
 - `allowedLevel`: `patch`, `minor` or `major`. Mandatory.
-- `milestones`: optional list of `<milestone>` entries, each with a `pattern` (a regular expression the whole milestone must match) and an `allowedLevel`. The first entry that matches applies: the allowed level becomes the higher of the rule's and the entry's, so a milestone never lowers it. E.g. on `release/{X}.{Y}.x` an entry `\d+\.\d+\.0` with `minor` lets a change planned for the next minor release through. Both elements are mandatory; an invalid entry fails the build with a message naming the rule and the entry's position.
-- `majorMilestone`: optional regular expression, a shorthand for one more `milestones` entry with `major`, after the others.
-- The milestone is read only for a rule with an entry above its level. `check` logs the milestone, and the pattern when it raised the level:
+- `milestones`: optional list of `<milestone>` entries, each with a `pattern` (a regular expression the whole milestone must match) and an `allowedLevel`. Every entry that matches applies: the allowed level becomes the highest of the rule's and the matching entries', so the order of the entries does not matter and a milestone never lowers the level. E.g. on `release/{X}.{Y}.x` an entry `\d+\.\d+\.0` with `minor` lets a change planned for the next minor release through. Both elements are mandatory; an invalid entry fails the build with a message naming the rule and the entry's position.
+- `majorMilestone`: optional regular expression, a shorthand for one more `milestones` entry with `major`.
+- The milestone is read only for a rule with an entry above its level. `check` logs the milestone, and the pattern of the entry that raised the level (the first of them when several give the highest level):
 
   ```
   [INFO] Branch rules: base branch master (GITHUB_BASE_REF) matches the rule *, milestone 2.0.0 (the event file) matching \d+\.0\.0: baseline [0,), allowed level major.
@@ -159,7 +165,17 @@ With `baseBranch`, or `ci` to read it from the CI, `check` derives `baselineVers
       </milestones>
   </branchRule>
   ```
-- `skip`: `true` skips the check on the branches the rule matches, e.g. `dependabot/*` or `docs/*`, which would otherwise fall through to the `*` rule. The base branch of a pull request is its target, so such a rule matches pushes to these branches, not pull requests from them into `master`. Such a rule has only a `branch`; a `baseline`, `allowedLevel`, `milestones` or `majorMilestone` next to it is an error. `check` logs `Skipped: the branch rule 'dependabot/*' matches the base branch dependabot/maven/foo (GITHUB_BASE_REF).` and does nothing else. An explicit `baselineVersion` or `baseline` wins over it, as over a derived baseline: the check then runs, and `check` logs that it does.
+- `skip`: `true` skips the check on the branches the rule matches, e.g. `dependabot/*` or `docs/*`, which would otherwise fall through to the `*` rule. The base branch of a pull request is its target, so such a rule matches pushes to these branches, not pull requests from them into `master`; to skip those, add a `sourceBranch`:
+
+  ```xml
+  <branchRule>
+      <branch>*</branch>
+      <sourceBranch>dependabot/*</sourceBranch>
+      <skip>true</skip>   <!-- Dependabot's pull requests, into any branch: no check -->
+  </branchRule>
+  ```
+
+  Such a rule has only a `branch` and possibly a `sourceBranch`; a `baseline`, `allowedLevel`, `milestones` or `majorMilestone` next to it is an error. `check` logs `Skipped: the branch rule 'dependabot/*' matches the base branch dependabot/maven/foo (GITHUB_BASE_REF).` and does nothing else. An explicit `baselineVersion` or `baseline` wins over it, as over a derived baseline: the check then runs, and `check` logs that it does.
 - Configured rules replace the defaults; keep a `*` rule last for the branches no other rule matches. A rule that is invalid (a missing element, an unknown placeholder, `{Y}` or `{Z}` in the baseline without it in the branch) fails the build with a message naming it, even when nothing is derived.
 
 `check` logs where the inputs came from, the rule that matched and what it derived:

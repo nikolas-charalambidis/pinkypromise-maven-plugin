@@ -156,15 +156,24 @@ public class CheckMojo extends AbstractContractFileMojo {
     private String baseBranch;
 
     /**
-     * The milestone of the change, e.g. {@code 2.0.0}: the first of a branch rule's {@code milestones} (then its
-     * {@code majorMilestone}) that matches it raises the allowed level. Not set: read from the CI's environment with
+     * The source branch of a pull request, e.g. {@code dependabot/maven/foo}: a branch rule with a
+     * {@code sourceBranch} matches only when it is known and matches. Not set: read from the CI's environment with
+     * {@code ci}; a push has none.
+     */
+    @Parameter(property = "pinkypromise.sourceBranch")
+    private String sourceBranch;
+
+    /**
+     * The milestone of the change, e.g. {@code 2.0.0}: the highest level of a branch rule's {@code milestones} and
+     * {@code majorMilestone} that match it raises the allowed level. Not set: read from the CI's environment with
      * {@code ci}, where the CI has one.
      */
     @Parameter(property = "pinkypromise.milestone")
     private String milestone;
 
     /**
-     * Reads {@code baseBranch} and {@code milestone} from a CI's environment when they are not set: {@code github},
+     * Reads {@code baseBranch}, {@code sourceBranch} and {@code milestone} from a CI's environment when they are not
+     * set: {@code github},
      * {@code gitlab}, {@code bitbucket}, {@code azure}, {@code jenkins}, or {@code auto} to detect the CI. A tag build
      * has no base branch, so nothing is derived.
      */
@@ -314,7 +323,8 @@ public class CheckMojo extends AbstractContractFileMojo {
             if (isBlank(baseBranch) && isBlank(ci)) {
                 return false;
             }
-            derivation = rules.derive(Inputs.resolve(baseBranch, milestone, ci, environment, getLog()::warn));
+            derivation = rules.derive(Inputs.resolve(baseBranch, sourceBranch, milestone, ci, environment,
+                getLog()::warn));
         } catch (IllegalArgumentException e) {
             throw new MojoExecutionException(e.getMessage(), e);
         }

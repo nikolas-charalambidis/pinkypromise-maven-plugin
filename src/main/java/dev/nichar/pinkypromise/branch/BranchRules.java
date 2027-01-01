@@ -17,7 +17,8 @@ import java.util.regex.PatternSyntaxException;
 
 /**
  * Derives the baseline and the allowed level of a change from the branch it goes into: the first rule whose branch
- * matches the base branch wins. A rule with {@code skip} skips the check instead.
+ * matches the base branch wins. A rule with a {@code sourceBranch} also needs the source branch of a pull request to
+ * match. A rule with {@code skip} skips the check instead.
  *
  * <p>
  * Without configured rules, the defaults apply: {@code release/{X}.{Y}.x} gives {@code [{X}.{Y},{X}.{Y+1})} and
@@ -25,8 +26,9 @@ import java.util.regex.PatternSyntaxException;
  * </p>
  *
  * <p>
- * The milestone is read only when a milestone rule of the matching rule could raise its level; the first milestone rule
- * that matches the whole milestone applies, and never lowers the level.
+ * The milestone is read only when a milestone rule of the matching rule could raise its level; every milestone rule
+ * that matches the whole milestone applies, so the allowed level is the highest of the rule's level and theirs, in any
+ * order.
  * </p>
  */
 public final class BranchRules {
@@ -65,8 +67,9 @@ public final class BranchRules {
         String name = "The <branchRule> of the branch '" + rule.getBranch() + "'";
         Set<String> captured = new HashSet<>();
         Pattern branch = branchPattern(rule.getBranch(), name, captured);
+        Pattern source = rule.getSourceBranch() == null ? null : sourcePattern(rule.getSourceBranch(), name);
         if (rule.isSkip()) {
-            return skipping(rule, name, branch);
+            return skipping(rule, name, branch, source);
         }
         if (isBlank(rule.getBaseline())) {
             throw new IllegalArgumentException(name + " needs a <baseline>, e.g. [0,) or [{X}.{Y},{X}.{Y+1})");
@@ -92,7 +95,7 @@ public final class BranchRules {
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException(name + ": " + e.getMessage(), e);
         }
-        return new Compiled(rule, branch, level, milestones(rule, name));
+        return new Compiled(rule, branch, source, level, milestones(rule, name));
     }
 
     /** Compiles the milestones of a rule, the {@code majorMilestone} last. */
@@ -134,7 +137,7 @@ public final class BranchRules {
     }
 
     /** Compiles a rule that skips the check: it has nothing but its branch. */
-    private static Compiled skipping(BranchRule rule, String name, Pattern branch) {
+    private static Compiled skipping(BranchRule rule, String name, Pattern branch, Pattern source) {
         String element = !isBlank(rule.getBaseline()) ? "a <baseline>"
             : !isBlank(rule.getAllowedLevel()) ? "an <allowedLevel>"
                 : !rule.getMilestones().isEmpty() ? "<milestones>"
@@ -142,7 +145,22 @@ public final class BranchRules {
         if (element != null) {
             throw new IllegalArgumentException(name + " has <skip>, so it cannot have " + element);
         }
-        return new Compiled(rule, branch, null, List.of());
+        return new Compiled(rule, branch, source, null, List.of());
+    }
+
+    /** Compiles a source branch: {@code *} matches any characters, the rest is literal; no placeholder. */
+    private static Pattern sourcePattern(String sourceBranch, String name) {
+        if (isBlank(sourceBranch)) {
+            throw new IllegalArgumentException(name + " has an empty <sourceBranch>");
+        }
+        Matcher part = PART.matcher(sourceBranch);
+        while (part.find()) {
+            if (!"*".equals(part.group())) {
+                throw new IllegalArgumentException(name + " has the placeholder " + part.group()
+                    + " in its <sourceBranch>; only * is allowed there");
+            }
+        }
+        return branchPattern(sourceBranch, name, new HashSet<>());
     }
 
     /**
@@ -184,15 +202,19 @@ public final class BranchRules {
         if (inputs.baseBranch() == null) {
             return Derivation.none(inputs.baseBranchSource() + ", nothing derived.");
         }
-        String base = "base branch " + inputs.baseBranch() + " (" + inputs.baseBranchSource() + ")";
         for (Compiled rule : rules) {
             Matcher branch = rule.branch.matcher(inputs.baseBranch());
-            if (!branch.matches()) {
+            if (!branch.matches() || !sourceMatches(rule, inputs)) {
                 continue;
             }
+            String base = "base branch " + inputs.baseBranch() + " (" + inputs.baseBranchSource() + ")";
+            String name = rule.rule.getBranch().strip();
+            if (rule.source != null) {
+                base += " with source branch " + inputs.sourceBranch() + " (" + inputs.sourceBranchSource() + ")";
+                name += " from " + rule.rule.getSourceBranch().strip();
+            }
             if (rule.rule.isSkip()) {
-                return Derivation.skip("the branch rule '" + rule.rule.getBranch().strip() + "' matches the "
-                    + base);
+                return Derivation.skip("the branch rule '" + name + "' matches the " + base);
             }
             String baseline = baseline(rule.rule.getBaseline().strip(), branch);
             Level level = rule.level;
@@ -204,14 +226,22 @@ public final class BranchRules {
                 level = raising.level;
                 milestone.append(" matching ").append(raising.pattern.pattern());
             }
-            return new Derivation(baseline, level, false, base + " matches the rule " + rule.rule.getBranch().strip()
-                + milestone + ": baseline " + baseline + ", allowed level " + level.label() + ".");
+            return new Derivation(baseline, level, false, base + " matches the rule " + name + milestone
+                + ": baseline " + baseline + ", allowed level " + level.label() + ".");
         }
-        return Derivation.none(base + " matches no rule, nothing derived.");
+        return Derivation.none("base branch " + inputs.baseBranch() + " (" + inputs.baseBranchSource()
+            + ") matches no rule, nothing derived.");
+    }
+
+    /** Tells whether a rule has no source branch, or the source branch is known and matches it. */
+    private static boolean sourceMatches(Compiled rule, Inputs inputs) {
+        return rule.source == null || inputs.sourceBranch() != null && rule.source.matcher(inputs.sourceBranch())
+            .matches();
     }
 
     /**
-     * Reads the milestone and returns the first milestone rule that matches it, when it raises the level.
+     * Reads the milestone and returns the matching milestone rule with the highest level, the first of them on a tie,
+     * when it raises the level.
      *
      * @param milestone receives the milestone and its source for the log
      */
@@ -222,8 +252,14 @@ public final class BranchRules {
         }
         milestone.append(", milestone ").append(title.strip()).append(" (").append(inputs.milestoneSource())
             .append(')');
-        return rule.milestones.stream().filter(m -> m.pattern.matcher(title.strip()).matches()).findFirst()
-            .filter(m -> m.level.exceeds(rule.level)).orElse(null);
+        Milestone highest = null;
+        for (Milestone candidate : rule.milestones) {
+            Level floor = highest == null ? rule.level : highest.level;
+            if (candidate.level.exceeds(floor) && candidate.pattern.matcher(title.strip()).matches()) {
+                highest = candidate;
+            }
+        }
+        return highest;
     }
 
     private static String baseline(String template, Matcher branch) {
@@ -249,10 +285,11 @@ public final class BranchRules {
      *
      * @param rule the configured rule
      * @param branch the branch pattern, with the groups {@code X}, {@code Y} and {@code Z} when captured
+     * @param source the source branch pattern, or {@code null} when the rule has none
      * @param level the allowed level, or {@code null} when the rule skips the check
      * @param milestones the milestones that raise the level, the {@code majorMilestone} last
      */
-    private record Compiled(BranchRule rule, Pattern branch, Level level, List<Milestone> milestones) {
+    private record Compiled(BranchRule rule, Pattern branch, Pattern source, Level level, List<Milestone> milestones) {
     }
 
     /**

@@ -34,7 +34,7 @@ class InputsTest {
     }
 
     private Inputs resolve(String baseBranch, String milestone, String ci) {
-        return Inputs.resolve(baseBranch, milestone, ci, environment::get, warnings::add);
+        return Inputs.resolve(baseBranch, null, milestone, ci, environment::get, warnings::add);
     }
 
     private void env(String... pairs) {
@@ -308,6 +308,102 @@ class InputsTest {
     @Test
     void nothingSet() {
         assertNone(resolve(null, null, " "), "neither pinkypromise.baseBranch nor pinkypromise.ci is set");
+    }
+
+    private static void assertSource(Inputs inputs, String sourceBranch, String source) {
+        assertThat(inputs.sourceBranch()).isEqualTo(sourceBranch);
+        assertThat(inputs.sourceBranchSource()).isEqualTo(source);
+    }
+
+    @Test
+    void githubSourceBranchOnPullRequestsOnly() {
+        env("GITHUB_EVENT_NAME", "pull_request", "GITHUB_BASE_REF", "master", "GITHUB_HEAD_REF",
+            "dependabot/maven/foo");
+        assertSource(resolve("github"), "dependabot/maven/foo", "GITHUB_HEAD_REF");
+
+        env("GITHUB_EVENT_NAME", "pull_request_target");
+        assertSource(resolve("github"), "dependabot/maven/foo", "GITHUB_HEAD_REF");
+
+        env("GITHUB_EVENT_NAME", "push", "GITHUB_REF_TYPE", "branch", "GITHUB_REF_NAME", "master");
+        assertSource(resolve("github"), null, null);
+
+        env("GITHUB_EVENT_NAME", "pull_request", "GITHUB_HEAD_REF", " ");
+        assertSource(resolve("github"), null, null);
+    }
+
+    @Test
+    void gitlabSourceBranchInMergeRequestPipelines() {
+        env("CI_MERGE_REQUEST_TARGET_BRANCH_NAME", "main", "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME", "feature/x",
+            "CI_COMMIT_BRANCH", "feature/x");
+        assertSource(resolve("gitlab"), "feature/x", "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME");
+
+        environment.clear();
+        env("CI_COMMIT_BRANCH", "feature/x");
+        assertSource(resolve("gitlab"), null, null);
+    }
+
+    @Test
+    void bitbucketSourceBranchInPullRequestPipelines() {
+        env("BITBUCKET_PR_DESTINATION_BRANCH", "main", "BITBUCKET_BRANCH", "feature/x");
+        assertSource(resolve("bitbucket"), "feature/x", "BITBUCKET_BRANCH");
+
+        environment.clear();
+        env("BITBUCKET_BRANCH", "feature/x");
+        assertSource(resolve("bitbucket"), null, null);
+    }
+
+    @Test
+    void azureSourceBranchInPullRequestBuilds() {
+        env("SYSTEM_PULLREQUEST_TARGETBRANCH", "refs/heads/main", "SYSTEM_PULLREQUEST_SOURCEBRANCH",
+            "refs/heads/feature/x");
+        assertSource(resolve("azure"), "feature/x", "SYSTEM_PULLREQUEST_SOURCEBRANCH");
+
+        // A pull request from a GitHub repository has the bare branch name.
+        env("SYSTEM_PULLREQUEST_TARGETBRANCH", "main", "SYSTEM_PULLREQUEST_SOURCEBRANCH", "feature/y");
+        assertSource(resolve("azure"), "feature/y", "SYSTEM_PULLREQUEST_SOURCEBRANCH");
+
+        environment.clear();
+        env("BUILD_SOURCEBRANCH", "refs/heads/feature/x", "SYSTEM_PULLREQUEST_SOURCEBRANCH", "refs/heads/feature/x");
+        assertSource(resolve("azure"), null, null);
+    }
+
+    @Test
+    void jenkinsSourceBranchInPullRequestBuilds() {
+        env("CHANGE_TARGET", "main", "CHANGE_BRANCH", "feature/x", "BRANCH_NAME", "PR-7");
+        assertSource(resolve("jenkins"), "feature/x", "CHANGE_BRANCH");
+
+        environment.clear();
+        env("BRANCH_NAME", "feature/x");
+        assertSource(resolve("jenkins"), null, null);
+    }
+
+    @Test
+    void autoKeepsTheSourceBranch() {
+        env("JENKINS_URL", "https://ci.example.com/", "CHANGE_TARGET", "main", "CHANGE_BRANCH", "feature/x");
+
+        Inputs inputs = resolve("auto");
+
+        assertBase(inputs, "main", "CHANGE_TARGET, Jenkins detected");
+        assertSource(inputs, "feature/x", "CHANGE_BRANCH");
+    }
+
+    @Test
+    void explicitSourceBranchWinsOverTheCi() {
+        env("CHANGE_TARGET", "main", "CHANGE_BRANCH", "feature/x");
+
+        Inputs inputs = Inputs.resolve(null, " dependabot/x ", null, "jenkins", environment::get, warnings::add);
+
+        assertBase(inputs, "main", "CHANGE_TARGET");
+        assertSource(inputs, "dependabot/x", "pinkypromise.sourceBranch");
+    }
+
+    @Test
+    void explicitSourceBranchWithoutCi() {
+        Inputs inputs = Inputs.resolve("master", "dependabot/x", null, null, environment::get, warnings::add);
+
+        assertBase(inputs, "master", "pinkypromise.baseBranch");
+        assertSource(inputs, "dependabot/x", "pinkypromise.sourceBranch");
+        assertSource(resolve("master", null, null), null, null);
     }
 
     @Test
