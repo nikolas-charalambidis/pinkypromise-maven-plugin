@@ -56,15 +56,19 @@ A scope that includes all artifact scopes of another is wider, so the order is n
 
 ## Allowed level
 
-`allowedLevel` sets it directly. Otherwise it is the step from `baselineVersion` to `targetVersion` (the project version when not set):
+`allowedLevel` sets it directly, and is kept as is. Otherwise it is the step from `baselineVersion` to `targetVersion` (the project version when not set):
 
-| Step | 1.0.0 and above | Below 1.0.0 |
+| Step | 1.0.0 and above | Below 1.0.0 (`zeroMajorAllowsBreaking`, the default) |
 |---|---|---|
 | Major (`1.4.2` → `2.0.0`) | major | major |
 | Minor (`1.4.2` → `1.5.0`) | minor | major |
 | Patch (`1.4.2` → `1.4.3`) | patch | minor |
 
 Qualifiers (`-SNAPSHOT`, `-rc1`) are ignored. A target that is not higher than the baseline is an error.
+
+With the [branch rules](configuration.md#branch-rules), it is the level of the matching rule. Below 1.0.0 with `zeroMajorAllowsBreaking`, `minor` allows major; `patch` (a `release/0.Y.x` line) stays patch.
+
+Below 1.0.0 means a baseline in initial development (major version 0), where SemVer lets anything change at any time. With `zeroMajorAllowsBreaking=false`, such a baseline follows the column of 1.0.0 and above, and the branch rule's level is kept. A local `baseline` file without an exact `baselineVersion` has no version, so it never raises the level.
 
 ## Inherited parameters
 

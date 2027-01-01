@@ -724,6 +724,106 @@ class CheckMojoTest {
             "Needs: minor (allowed: minor).");
     }
 
+    private static final String INITIAL_DEVELOPMENT = "Baseline 0.3.1 is in initial development (0.y.z): major "
+        + "changes are allowed (pinkypromise.zeroMajorAllowsBreaking).";
+
+    @Test
+    void minorStepInInitialDevelopmentAllowsMajor() throws Exception {
+        baselineJar = jar();
+        set(mojo, "baselineVersion", "0.3.1");
+        set(mojo, "targetVersion", "0.4.0");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).containsOnlyOnce(INITIAL_DEVELOPMENT)
+            .contains("Needs: minor (allowed: major).");
+    }
+
+    @Test
+    void patchStepInInitialDevelopmentAllowsMinor() throws Exception {
+        baselineJar = jar();
+        set(mojo, "baselineVersion", "0.3.1");
+        set(mojo, "targetVersion", "0.3.2");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains("Baseline 0.3.1 is in initial development (0.y.z): minor changes "
+            + "are allowed (pinkypromise.zeroMajorAllowsBreaking).", "Needs: minor (allowed: minor).");
+    }
+
+    @Test
+    void withoutZeroMajorAllowsBreakingInitialDevelopmentFollowsSemVer() throws IOException {
+        baselineJar = jar();
+        set(mojo, "baselineVersion", "0.3.1");
+        set(mojo, "targetVersion", "0.3.2");
+        set(mojo, "zeroMajorAllowsBreaking", false);
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoFailureException.class)
+            .hasMessageContaining("Needs a minor release, but the target version allows only patch changes.");
+        assertThat(harness.lines("info")).noneMatch(line -> line.contains("initial development"));
+    }
+
+    @Test
+    void withoutZeroMajorAllowsBreakingTheBranchRuleLevelIsKept() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("0.3.1");
+        set(mojo, "baseBranch", "master");
+        set(mojo, "zeroMajorAllowsBreaking", false);
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains("Needs: minor (allowed: minor).")
+            .noneMatch(line -> line.contains("initial development"));
+    }
+
+    @Test
+    void branchRuleMinorInInitialDevelopmentAllowsMajor() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("0.3.1");
+        pullRequest("master");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains(
+            "Branch rules: base branch master (GITHUB_BASE_REF) matches the rule *: baseline [0,), allowed level minor.",
+            "Baseline: 0.3.1, the highest release in [0,).", "Needs: minor (allowed: major).")
+            .containsOnlyOnce(INITIAL_DEVELOPMENT);
+    }
+
+    @Test
+    void branchRulePatchInInitialDevelopmentStaysPatch() throws IOException {
+        baselineJar = jar();
+        rangeVersions = List.of("0.3.0", "0.3.1");
+        pullRequest("release/0.3.x");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoFailureException.class)
+            .hasMessageContaining("Needs a minor release, but the target version allows only patch changes.");
+        assertThat(harness.lines("info")).noneMatch(line -> line.contains("initial development"));
+    }
+
+    @Test
+    void explicitAllowedLevelIsKeptInInitialDevelopment() throws Exception {
+        baselineJar = jar();
+        set(mojo, "baselineVersion", "0.3.1");
+        set(mojo, "allowedLevel", "minor");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains("Needs: minor (allowed: minor).")
+            .noneMatch(line -> line.contains("initial development"));
+    }
+
+    @Test
+    void localBaselineWithABranchRuleLevelIsNotInInitialDevelopment() throws Exception {
+        localBaseline(COMPATIBLE, null);
+        pullRequest("master");
+
+        mojo.execute();
+
+        assertThat(harness.lines("info")).contains("Needs: minor (allowed: minor).")
+            .noneMatch(line -> line.contains("initial development"));
+    }
+
     @Test
     void githubDerivesNothingOnATagPush() throws Exception {
         set(mojo, "ci", "github");
