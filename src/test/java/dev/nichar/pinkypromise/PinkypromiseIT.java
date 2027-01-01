@@ -654,8 +654,28 @@ class PinkypromiseIT {
 
         assertThat(result).out().info()
             .contains("Branch rules: base branch develop (pinkypromise.baseBranch) matches the rule develop, milestone "
-                + "2.0.0 (pinkypromise.milestone): baseline [0,1.1), allowed level major.",
+                + "2.0.0 (pinkypromise.milestone) matching \\d+\\.0\\.0: baseline [0,1.1), allowed level major.",
                 "Baseline: 1.0.0, the highest release in [0,1.1).", "Needs: minor (allowed: major).");
+    }
+
+    /**
+     * The custom rule {@code maintenance-{X}.{Y}} with its {@code milestones}: a milestone {@code 1.1.0} allows minor
+     * changes, so the added parameter passes.
+     */
+    @MavenTest
+    @Order(23)
+    @MavenProjectSources(sources = NEXT_RELEASE)
+    @MavenGoal("verify")
+    @MavenProfile("branch-rules")
+    @SystemProperty(value = "pinkypromise.baseBranch", content = "maintenance-1.0")
+    @SystemProperty(value = "pinkypromise.milestone", content = "1.1.0")
+    void branch_rules_milestone_raises_the_level(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .contains("Branch rules: base branch maintenance-1.0 (pinkypromise.baseBranch) matches the rule "
+                + "maintenance-{X}.{Y}, milestone 1.1.0 (pinkypromise.milestone) matching \\d+\\.\\d+\\.0: baseline "
+                + "[1.0,1.1), allowed level minor.", "Needs: minor (allowed: minor).");
     }
 
     /**

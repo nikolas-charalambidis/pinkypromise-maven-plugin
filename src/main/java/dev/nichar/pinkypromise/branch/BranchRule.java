@@ -5,6 +5,8 @@
 
 package dev.nichar.pinkypromise.branch;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -18,6 +20,11 @@ import java.util.Objects;
  *     &lt;allowedLevel&gt;patch&lt;/allowedLevel&gt;
  * &lt;/branchRule&gt;
  * </pre>
+ *
+ * <p>
+ * {@code <milestones>} raise the allowed level for a milestone, e.g. {@code minor} for {@code \d+\.\d+\.0}; the first
+ * that matches applies.
+ * </p>
  *
  * <p>
  * A rule with {@code <skip>true</skip>} skips the check on the branches it matches, e.g. {@code dependabot/*}; it has
@@ -42,7 +49,16 @@ public class BranchRule {
     /** The allowed level: {@code patch}, {@code minor} or {@code major}. Mandatory, unless the rule skips the check. */
     private String allowedLevel;
 
-    /** A regular expression of the milestone that raises the allowed level to {@code major}, e.g. {@code \d+\.0\.0}. */
+    /**
+     * The milestones that raise the allowed level, in order: the first whose pattern matches the whole milestone
+     * applies. A milestone never lowers the level.
+     */
+    private List<MilestoneRule> milestones = new ArrayList<>();
+
+    /**
+     * A regular expression of the milestone that raises the allowed level to {@code major}, e.g. {@code \d+\.0\.0}: a
+     * shorthand for a last entry of {@code milestones} with {@code major}.
+     */
     private String majorMilestone;
 
     /** Skips the check on the branches the rule matches; such a rule has no other element than {@code branch}. */
@@ -107,6 +123,15 @@ public class BranchRule {
     }
 
     /**
+     * Returns the milestones that raise the allowed level.
+     *
+     * @return the milestone rules, in order, possibly none; modifiable
+     */
+    public List<MilestoneRule> getMilestones() {
+        return milestones;
+    }
+
+    /**
      * Tells whether the rule skips the check.
      *
      * @return {@code true} to skip the check on the branches the rule matches
@@ -129,19 +154,24 @@ public class BranchRule {
         if (skip) {
             return branch + ": skip";
         }
-        return branch + ": " + baseline + ", " + allowedLevel + (majorMilestone == null ? ""
-            : ", major on milestone " + majorMilestone);
+        StringBuilder text = new StringBuilder(branch).append(": ").append(baseline).append(", ").append(allowedLevel);
+        milestones.forEach(milestone -> text.append(", ").append(milestone));
+        if (majorMilestone != null) {
+            text.append(", major on milestone ").append(majorMilestone);
+        }
+        return text.toString();
     }
 
     @Override
     public boolean equals(Object o) {
         return o instanceof BranchRule other && Objects.equals(branch, other.branch)
             && Objects.equals(baseline, other.baseline) && Objects.equals(allowedLevel, other.allowedLevel)
-            && Objects.equals(majorMilestone, other.majorMilestone) && skip == other.skip;
+            && Objects.equals(milestones, other.milestones) && Objects.equals(majorMilestone, other.majorMilestone)
+            && skip == other.skip;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(branch, baseline, allowedLevel, majorMilestone, skip);
+        return Objects.hash(branch, baseline, allowedLevel, milestones, majorMilestone, skip);
     }
 }
