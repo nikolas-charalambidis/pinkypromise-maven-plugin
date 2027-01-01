@@ -8,6 +8,7 @@ package dev.nichar.pinkypromise.compare;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.regex.Pattern;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -47,5 +48,23 @@ class VersionsTest {
         "1.8, 8, 0", "1.8, 11, -1", "17, 1.8, 1", "11, 17, -1" })
     void compareJava(String a, String b, int sign) {
         assertThat(Integer.signum(Versions.compareJava(a, b))).isEqualTo(sign);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "1.2.3-rc-1, true", "1.2.3-rc1, true", "1.2.3.CR1, true", "1.2.3.Beta2, true", "1.2.3.M1, true",
+        "1.2.3-SNAPSHOT, true", "1.2.3-alpha, true", "1.2.3, false", "1.2.3.Final, false", "1.2.3-ga, false",
+        "1.2.3.sp1, false", "1.2.3-internal, false", "1.2.3-1, false", "RELEASE, false" })
+    void preReleaseByMavenOrdering(String version, boolean expected) {
+        assertThat(Versions.isPreRelease(version, null)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "1.2.3-internal, true", "1.2.3-SNAPSHOT, true", "1.2.3.CR1, false", "1.2.3-rc-1, false", "1.2.3, false",
+        "x1.2.3-internal, false" })
+    void preReleasePatternAloneDecides(String version, boolean expected) {
+        Pattern pattern = Pattern.compile("\\d.*-(internal|SNAPSHOT)");
+        assertThat(Versions.isPreRelease(version, pattern)).isEqualTo(expected);
     }
 }

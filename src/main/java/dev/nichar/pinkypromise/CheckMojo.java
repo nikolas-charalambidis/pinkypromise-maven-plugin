@@ -29,6 +29,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 import javax.inject.Inject;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.MojoExecutionException;
@@ -88,12 +90,23 @@ public class CheckMojo extends AbstractContractFileMojo {
 
     /**
      * The released version to compare with, resolved as {@code groupId:artifactId:jar:version} from the repositories.
-     * A version range such as {@code [1.1,1.2)} or {@code [0,)} selects the highest release in it: versions with a
-     * qualifier ({@code -SNAPSHOT}, {@code -rc1}) are left out, and so are versions not lower than the target version
-     * when the allowed level comes from it. An empty range, e.g. before the first release of a line, skips the check.
+     * A version range such as {@code [1.1,1.2)} or {@code [0,)} selects the highest release in it: pre-releases
+     * ({@code -SNAPSHOT}, {@code -rc1}, {@code .CR1}, see {@code preReleasePattern}) are left out, and so are versions
+     * not lower than the target version when the allowed level comes from it. An empty range, e.g. before the first
+     * release of a line, skips the check.
      */
     @Parameter(property = "pinkypromise.baselineVersion")
     private String baselineVersion;
+
+    /**
+     * A regular expression that matches the whole of a pre-release version, which a {@code baselineVersion} range
+     * leaves out, e.g. {@code .*-(SNAPSHOT|internal)}. When set, it alone decides. Not set: Maven's version ordering
+     * decides, a version is a pre-release when Maven sorts it below its numeric part ({@code 1.2.3.CR1} and
+     * {@code 1.2.3-rc-1} are below {@code 1.2.3}, while {@code 1.2.3.Final}, {@code 1.2.3-ga} and {@code 1.2.3.sp1}
+     * are not).
+     */
+    @Parameter(property = "pinkypromise.preReleasePattern")
+    private String preReleasePattern;
 
     /**
      * A local baseline instead of a resolved one: a plugin JAR, a {@code plugin.xml}, or a contract file written by
@@ -315,6 +328,7 @@ public class CheckMojo extends AbstractContractFileMojo {
     }
 
     private String highestRelease(String range) throws MojoExecutionException {
+        Pattern preRelease = preReleasePattern();
         String coordinates = project.getGroupId() + ":" + project.getArtifactId() + ":" + range;
         List<Version> versions;
         try {
@@ -328,7 +342,7 @@ public class CheckMojo extends AbstractContractFileMojo {
         boolean lowerThanTargetOnly = false;
         for (int i = versions.size() - 1; i >= 0; i--) {
             String candidate = versions.get(i).toString();
-            if (candidate.contains("-")) {
+            if (Versions.isPreRelease(candidate, preRelease)) {
                 continue;
             }
             if (target != null && Versions.compare(candidate, target) >= 0) {
@@ -343,6 +357,18 @@ public class CheckMojo extends AbstractContractFileMojo {
                 + "; set pinkypromise.targetVersion (e.g. 1.2.0) or pinkypromise.allowedLevel");
         }
         return null;
+    }
+
+    private Pattern preReleasePattern() throws MojoExecutionException {
+        if (isBlank(preReleasePattern)) {
+            return null;
+        }
+        try {
+            return Pattern.compile(preReleasePattern.strip());
+        } catch (PatternSyntaxException e) {
+            throw new MojoExecutionException("pinkypromise.preReleasePattern is not a valid regular expression: "
+                + e.getMessage(), e);
+        }
     }
 
     private static boolean isRange(String version) {

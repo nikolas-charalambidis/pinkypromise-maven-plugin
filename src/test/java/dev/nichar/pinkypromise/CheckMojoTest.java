@@ -520,6 +520,40 @@ class CheckMojoTest {
     }
 
     @Test
+    void rangeSkipsPreReleasesByMavenOrdering() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("0.9.0", "1.0.0.Final", "1.0.1.CR1", "1.0.2.M1");
+        set(mojo, "baselineVersion", "[0,)");
+
+        mojo.execute();
+
+        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.0.0.Final");
+        assertThat(harness.lines("info")).contains("Baseline: 1.0.0.Final, the highest release in [0,).");
+    }
+
+    @Test
+    void preReleasePatternAloneDecides() throws Exception {
+        baselineJar = jar();
+        rangeVersions = List.of("0.9.0", "1.0.0.CR1", "1.0.1-internal");
+        set(mojo, "baselineVersion", "[0,)");
+        set(mojo, "preReleasePattern", " .*-internal ");
+
+        mojo.execute();
+
+        assertThat(resolved.get().getArtifact()).hasToString("dev.nichar.it:demo-maven-plugin:jar:1.0.0.CR1");
+    }
+
+    @Test
+    void invalidPreReleasePatternFails() {
+        rangeVersions = List.of("1.0.0");
+        set(mojo, "baselineVersion", "[0,)");
+        set(mojo, "preReleasePattern", "(");
+
+        assertThatThrownBy(mojo::execute).isInstanceOf(MojoExecutionException.class)
+            .hasMessageStartingWith("pinkypromise.preReleasePattern is not a valid regular expression: ");
+    }
+
+    @Test
     void rangeWithAnAllowedLevelIsNotLimitedByTheTarget() throws Exception {
         baselineJar = jar();
         rangeVersions = List.of("1.0.0", "1.1.0");

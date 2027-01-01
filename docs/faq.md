@@ -22,6 +22,10 @@ As far as we found, no other tool compares a Maven plugin descriptor with a prev
 
 Give it a range, and it takes the highest release in it: `-Dpinkypromise.baselineVersion='[1.1,1.2)'`; see [Baseline range](configuration.md#baseline-range). Which range fits a branch follows your branching rules: `-Dpinkypromise.ci=github` (or `gitlab`, `bitbucket`, `azure`, `jenkins`, `auto`) derives the range and the allowed level from the base branch and milestone of a pull request or push, with [branch rules](configuration.md#branch-rules) for `release/X.Y.x` by default and your own in `<branchRules>`; see [CI setup](ci.md). Without a baseline, or with a range that has no release yet, `check` does nothing.
 
+## Which versions does a range leave out as pre-releases?
+
+Those Maven itself sorts below their numeric part: `-SNAPSHOT`, `-rc-1`, `-beta`, `.CR1`, `.Beta2`, `.M1` and the like. `.Final`, `-ga` and `.sp1` are releases. For a scheme Maven reads differently, e.g. `-internal`, which Maven sorts above the release, set `-Dpinkypromise.preReleasePattern='.*-(SNAPSHOT|internal)'`, a regular expression that matches the whole version and alone decides; see [Baseline range](configuration.md#baseline-range).
+
 ## My project version is `0.0.0-SNAPSHOT` (`${revision}`). What is the allowed level?
 
 The project version is not a real version then. Pass `-Dpinkypromise.targetVersion=1.2.0`, or `-Dpinkypromise.allowedLevel=minor`.
