@@ -165,29 +165,42 @@ class BranchRulesTest {
     }
 
     @Test
-    void firstMatchingMilestoneApplies() {
-        BranchRules rules = new BranchRules(List.of(withMilestones(new BranchRule("*", "[0,)", "patch", "\\d+\\.0\\.0"),
-            new MilestoneRule("2\\.0\\.0", "minor"), new MilestoneRule("\\d+\\.\\d+\\.0", "major"))));
+    void highestMatchingMilestoneApplies() {
+        BranchRules rules = new BranchRules(List.of(withMilestones(new BranchRule("*", "[0,)", "patch", null),
+            new MilestoneRule("\\d+\\.\\d+\\.\\d+", "minor"), new MilestoneRule("\\d+\\.0\\.0", "major"))));
 
-        assertThat(rules.derive(inputs("master", "2.0.0")).allowedLevel()).isEqualTo(Level.MINOR);
-        assertThat(rules.derive(inputs("master", "1.1.0")).allowedLevel()).isEqualTo(Level.MAJOR);
-        assertThat(rules.derive(inputs("master", "1.1.1")).allowedLevel()).isEqualTo(Level.PATCH);
+        Derivation major = rules.derive(inputs("master", "2.0.0"));
+        assertThat(major.allowedLevel()).isEqualTo(Level.MAJOR);
+        assertThat(major.summary()).contains("milestone 2.0.0 (the milestone source) matching \\d+\\.0\\.0: ");
+        Derivation minor = rules.derive(inputs("master", "1.1.0"));
+        assertThat(minor.allowedLevel()).isEqualTo(Level.MINOR);
+        assertThat(minor.summary()).contains("milestone 1.1.0 (the milestone source) matching \\d+\\.\\d+\\.\\d+: ");
+        assertThat(rules.derive(inputs("master", "next")).allowedLevel()).isEqualTo(Level.PATCH);
     }
 
     @Test
-    void majorMilestoneIsTheLastEntry() {
+    void majorMilestoneAppliesAfterABroaderEntry() {
         BranchRules rules = new BranchRules(List.of(withMilestones(new BranchRule("*", "[0,)", "patch", "\\d+\\.0\\.0"),
             new MilestoneRule("\\d+\\.\\d+\\.0", "minor"))));
 
-        // The entry matches 2.0.0 first, so the majorMilestone does not apply.
-        assertThat(rules.derive(inputs("master", "2.0.0")).allowedLevel()).isEqualTo(Level.MINOR);
-        assertThat(new BranchRules(List.of(new BranchRule("*", "[0,)", "patch", "\\d+\\.0\\.0")))
-            .derive(inputs("master", "2.0.0")).allowedLevel()).isEqualTo(Level.MAJOR);
+        Derivation derivation = rules.derive(inputs("master", "2.0.0"));
+
+        assertThat(derivation.allowedLevel()).isEqualTo(Level.MAJOR);
+        assertThat(derivation.summary()).contains(" matching \\d+\\.0\\.0: ");
+        assertThat(rules.derive(inputs("master", "2.1.0")).allowedLevel()).isEqualTo(Level.MINOR);
+    }
+
+    @Test
+    void firstOfTheHighestMatchingMilestonesIsLogged() {
+        BranchRules rules = new BranchRules(List.of(withMilestones(new BranchRule("*", "[0,)", "patch", "\\d+\\.0\\.0"),
+            new MilestoneRule("\\d+\\.\\d+\\.0", "minor"), new MilestoneRule("2\\..*", "major"))));
+
+        assertThat(rules.derive(inputs("master", "2.0.0")).summary()).contains(" matching 2\\..*: ");
     }
 
     @Test
     void milestoneNeverLowersTheLevel() {
-        BranchRules rules = new BranchRules(List.of(withMilestones(new BranchRule("*", "[0,)", "minor", ".*"),
+        BranchRules rules = new BranchRules(List.of(withMilestones(new BranchRule("*", "[0,)", "minor", "3\\.0\\.0"),
             new MilestoneRule(".*", "patch"))));
 
         Derivation derivation = rules.derive(inputs("master", "2.0.0"));

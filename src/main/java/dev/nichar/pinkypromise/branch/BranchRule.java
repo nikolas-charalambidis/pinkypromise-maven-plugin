@@ -22,8 +22,8 @@ import java.util.Objects;
  * </pre>
  *
  * <p>
- * {@code <milestones>} raise the allowed level for a milestone, e.g. {@code minor} for {@code \d+\.\d+\.0}; the first
- * that matches applies.
+ * {@code <milestones>} raise the allowed level for a milestone, e.g. {@code minor} for {@code \d+\.\d+\.0}; the highest
+ * level of those that match applies.
  * </p>
  *
  * <p>
@@ -50,8 +50,8 @@ public class BranchRule {
     private String allowedLevel;
 
     /**
-     * The milestones that raise the allowed level, in order: the first whose pattern matches the whole milestone
-     * applies. A milestone never lowers the level.
+     * The milestones that raise the allowed level: of those whose pattern matches the whole milestone, the highest
+     * level applies, in any order. A milestone never lowers the level.
      */
     private List<MilestoneRule> milestones = new ArrayList<>();
 
