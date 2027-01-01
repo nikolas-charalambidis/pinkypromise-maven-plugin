@@ -28,8 +28,7 @@ public class BranchRule {
 
     /**
      * The base branch: {@code {X}}, {@code {Y}} and {@code {Z}} capture a version number (digits), {@code *} matches
-     * any characters
-     * including {@code /}, every other character is literal. Mandatory.
+     * any characters including {@code /}, every other character is literal. Mandatory.
      */
     private String branch;
 

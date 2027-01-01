@@ -112,8 +112,7 @@ public final class BranchRules {
 
     /**
      * Compiles a branch: {@code {X}}, {@code {Y}} and {@code {Z}} capture digits, {@code *} matches any characters, the
-     * rest is
-     * literal.
+     * rest is literal.
      */
     private static Pattern branchPattern(String branch, String name, Set<String> captured) {
         StringBuilder regex = new StringBuilder();
