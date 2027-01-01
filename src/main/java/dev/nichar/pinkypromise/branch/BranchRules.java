@@ -17,7 +17,7 @@ import java.util.regex.PatternSyntaxException;
 
 /**
  * Derives the baseline and the allowed level of a change from the branch it goes into: the first rule whose branch
- * matches the base branch wins.
+ * matches the base branch wins. A rule with {@code skip} skips the check instead.
  *
  * <p>
  * Without configured rules, the defaults apply: {@code release/{X}.{Y}.x} gives {@code [{X}.{Y},{X}.{Y+1})} and
@@ -60,6 +60,9 @@ public final class BranchRules {
         String name = "The <branchRule> of the branch '" + rule.getBranch() + "'";
         Set<String> captured = new HashSet<>();
         Pattern branch = branchPattern(rule.getBranch(), name, captured);
+        if (rule.isSkip()) {
+            return skipping(rule, name, branch);
+        }
         if (isBlank(rule.getBaseline())) {
             throw new IllegalArgumentException(name + " needs a <baseline>, e.g. [0,) or [{X}.{Y},{X}.{Y+1})");
         }
@@ -94,6 +97,17 @@ public final class BranchRules {
             }
         }
         return new Compiled(rule, branch, level, majorMilestone);
+    }
+
+    /** Compiles a rule that skips the check: it has nothing but its branch. */
+    private static Compiled skipping(BranchRule rule, String name, Pattern branch) {
+        String element = !isBlank(rule.getBaseline()) ? "a <baseline>"
+            : !isBlank(rule.getAllowedLevel()) ? "an <allowedLevel>"
+                : !isBlank(rule.getMajorMilestone()) ? "a <majorMilestone>" : null;
+        if (element != null) {
+            throw new IllegalArgumentException(name + " has <skip>, so it cannot have " + element);
+        }
+        return new Compiled(rule, branch, null, null);
     }
 
     /**
@@ -141,6 +155,10 @@ public final class BranchRules {
             if (!branch.matches()) {
                 continue;
             }
+            if (rule.rule.isSkip()) {
+                return Derivation.skip("the branch rule '" + rule.rule.getBranch().strip() + "' matches the "
+                    + base);
+            }
             String baseline = baseline(rule.rule.getBaseline().strip(), branch);
             Level level = rule.level;
             String milestone = "";
@@ -153,7 +171,7 @@ public final class BranchRules {
                     }
                 }
             }
-            return new Derivation(baseline, level, base + " matches the rule " + rule.rule.getBranch().strip()
+            return new Derivation(baseline, level, false, base + " matches the rule " + rule.rule.getBranch().strip()
                 + milestone + ": baseline " + baseline + ", allowed level " + level.label() + ".");
         }
         return Derivation.none(base + " matches no rule, nothing derived.");
@@ -182,7 +200,7 @@ public final class BranchRules {
      *
      * @param rule the configured rule
      * @param branch the branch pattern, with the groups {@code X} and {@code Y} when captured
-     * @param level the allowed level
+     * @param level the allowed level, or {@code null} when the rule skips the check
      * @param majorMilestone the milestone that allows {@code major}, or {@code null}
      */
     private record Compiled(BranchRule rule, Pattern branch, Level level, Pattern majorMilestone) {
@@ -193,12 +211,17 @@ public final class BranchRules {
      *
      * @param baselineVersion the baseline version or range, or {@code null} when nothing was derived
      * @param allowedLevel the allowed level, or {@code null} when nothing was derived
+     * @param skip whether the matching rule skips the check
      * @param reason the base branch, the milestone and the rule, or why nothing was derived
      */
-    public record Derivation(String baselineVersion, Level allowedLevel, String reason) {
+    public record Derivation(String baselineVersion, Level allowedLevel, boolean skip, String reason) {
 
         private static Derivation none(String reason) {
-            return new Derivation(null, null, reason);
+            return new Derivation(null, null, false, reason);
+        }
+
+        private static Derivation skip(String reason) {
+            return new Derivation(null, null, true, reason);
         }
 
         /**
@@ -214,10 +237,11 @@ public final class BranchRules {
          * Returns the log line of the derivation.
          *
          * @return e.g. {@code Branch rules: base branch master (GITHUB_BASE_REF) matches the rule *: baseline [0,),
-         * allowed level minor.}
+         * allowed level minor.}, or {@code Skipped: the branch rule 'dependabot/*' matches the base branch
+         * dependabot/maven/foo (GITHUB_BASE_REF).} when the rule skips the check
          */
         public String summary() {
-            return Inputs.PREFIX + reason;
+            return skip ? "Skipped: " + reason + "." : Inputs.PREFIX + reason;
         }
     }
 }
