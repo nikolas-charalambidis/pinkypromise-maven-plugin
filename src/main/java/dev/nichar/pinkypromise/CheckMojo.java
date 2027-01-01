@@ -156,7 +156,10 @@ public class CheckMojo extends AbstractContractFileMojo {
     @Parameter(property = "pinkypromise.sectionsDirectory", defaultValue = "${project.build.outputDirectory}/META-INF/pinkypromise/extra")
     private File sectionsDirectory;
 
-    /** Accepted changes, each with a mandatory justification. They are reported but do not count. */
+    /**
+     * Accepted changes, each with a mandatory justification. They are reported but do not count; one with
+     * {@code until} counts only while the baseline is older than that version.
+     */
     @Parameter
     private List<Ignore> ignores = new ArrayList<>();
 
@@ -234,8 +237,9 @@ public class CheckMojo extends AbstractContractFileMojo {
         Contract old = baselineContract(version);
         Contract current = withSections(currentContract(classpathElements));
         logSections(old, current);
-        List<Change> changes = new ArrayList<>(ContractComparator.compare(old, current, ignores));
-        warnUnusedIgnores(changes);
+        List<Ignore> active = activeIgnores(version);
+        List<Change> changes = new ArrayList<>(ContractComparator.compare(old, current, active));
+        warnUnusedIgnores(active, changes);
         changes.addAll(declaredChanges(old, current, version));
 
         String label = version != null ? version : baseline.getName();
@@ -456,14 +460,33 @@ public class CheckMojo extends AbstractContractFileMojo {
         return declared;
     }
 
-    private void warnUnusedIgnores(List<Change> changes) {
+    /**
+     * Returns the ignores that count against the baseline, and warns for each expired one. With an unknown baseline
+     * version (a local baseline file), all count.
+     */
+    private List<Ignore> activeIgnores(String version) {
+        List<Ignore> active = new ArrayList<>();
         for (Ignore ignore : ignores) {
+            if (ignore.expired(version)) {
+                getLog().warn("Expired <ignore> " + describe(ignore) + ": baseline " + version
+                    + " is not older than until " + ignore.getUntil().strip() + "; remove it.");
+            } else {
+                active.add(ignore);
+            }
+        }
+        return active;
+    }
+
+    private static String describe(Ignore ignore) {
+        return ignore.getSubject() + (isBlank(ignore.getKey()) ? "" : " key " + ignore.getKey());
+    }
+
+    private void warnUnusedIgnores(List<Ignore> active, List<Change> changes) {
+        for (Ignore ignore : active) {
             boolean used = changes.stream()
                 .anyMatch(change -> ignore.matches(change.kind(), change.name(), change.key()));
             if (!used) {
-                getLog().warn("Unused <ignore> " + ignore.getSubject()
-                    + (isBlank(ignore.getKey()) ? "" : " key " + ignore.getKey())
-                    + ": no matching change; remove it.");
+                getLog().warn("Unused <ignore> " + describe(ignore) + ": no matching change; remove it.");
             }
         }
     }

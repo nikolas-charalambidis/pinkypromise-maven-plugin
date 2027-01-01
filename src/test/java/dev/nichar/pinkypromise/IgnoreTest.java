@@ -59,12 +59,36 @@ class IgnoreTest {
     }
 
     @Test
+    void expiresWhenTheBaselineReachesUntil() {
+        Ignore ignore = new Ignore("a", null, "why", "1.2.0");
+
+        assertThat(ignore.getUntil()).isEqualTo("1.2.0");
+        assertThat(ignore.expired("1.1.9")).isFalse();
+        assertThat(ignore.expired("1.2.0")).isTrue();
+        assertThat(ignore.expired("1.2")).isTrue();
+        assertThat(ignore.expired("2.0.0")).isTrue();
+        assertThat(ignore.expired(null)).isFalse();
+        assertThat(ignore.expired(" ")).isFalse();
+        assertThat(new Ignore("a", null, "why").expired("9.9.9")).isFalse();
+        assertThat(new Ignore("a", null, "why", " ").expired("9.9.9")).isFalse();
+    }
+
+    @Test
+    void untilIsAVersion() {
+        assertThatThrownBy(() -> new Ignore("a", null, "why", "next").validate())
+            .hasMessage("The <until> of the <ignore> of 'a' is not a version: next");
+        assertThatCode(() -> new Ignore("a", null, "why", " 1.2.0 ").validate()).doesNotThrowAnyException();
+        assertThatCode(() -> new Ignore("a", null, "why", "").validate()).doesNotThrowAnyException();
+    }
+
+    @Test
     void valueSemantics() {
         Ignore ignore = new Ignore("a", "b", "c");
 
         assertThat(ignore).isEqualTo(new Ignore("a", "b", "c")).hasSameHashCodeAs(new Ignore("a", "b", "c"))
             .isNotEqualTo(new Ignore("a", null, "c"));
         assertThat(ignore).hasToString("a#b: c");
+        assertThat(new Ignore("a", "b", "c", "1.0")).hasToString("a#b until 1.0: c").isNotEqualTo(ignore);
         assertThat(new Ignore()).isNotNull();
     }
 

@@ -181,5 +181,26 @@
                 </plugins>
             </build>
         </profile>
+        <!-- An ignore that expired with 1.0.0: it does not count against the 1.0.0 baseline and warns. -->
+        <profile>
+            <id>expired-ignore</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>dev.nichar</groupId>
+                        <artifactId>pinkypromise-maven-plugin</artifactId>
+                        <configuration>
+                            <ignores>
+                                <ignore>
+                                    <subject>greet.greeting</subject>
+                                    <justification>Added in 1.0.0 (#4).</justification>
+                                    <until>1.0.0</until>
+                                </ignore>
+                            </ignores>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
     </profiles>
 </project>

@@ -154,6 +154,7 @@ An accepted change, for example a default changed on purpose. Ignored changes ar
             <subject>scan.threads</subject>
             <key>default</key>
             <justification>The old default overloaded CI runners (#123).</justification>
+            <until>2.0.0</until>
         </ignore>
     </ignores>
 </configuration>
@@ -162,6 +163,7 @@ An accepted change, for example a default changed on purpose. Ignored changes ar
 - `subject`: `plugin`, a goal or `goal.param`; `*` is a wildcard (e.g. `report.*`). A line of an [extra section](contract-file.md#extra-sections) is `<section> <name>`, e.g. `pattern Generic Secret` or `pattern AWS *`; a goal or parameter subject never matches it.
 - `key`: the attribute (`default`, `type`, `property`, ...); empty for any.
 - `justification`: mandatory.
+- `until`: optional; the ignore counts only while the baseline is older than this version, mirroring `since` of a [behavior change](#behavior-changes). Set it to the release that makes the change: once that release is the baseline, the change is no longer in the comparison, and the ignore cannot hide a later change of the same attribute. An expired ignore does not count and warns (`Expired <ignore> scan.threads key default: baseline 2.0.0 is not older than until 2.0.0; remove it.`) instead of warning as unused. With a local `baseline` file the version is unknown, so the ignore counts. A value that does not start with a digit is an error.
 
 ## Behavior changes
 

@@ -375,6 +375,27 @@ class PinkypromiseIT {
         assertThat(result).out().warn().noneMatch(line -> line.startsWith("Baseline version unknown"));
     }
 
+    /**
+     * An ignore until 1.0.0 has expired against the 1.0.0 baseline: the change counts, and the ignore warns as expired,
+     * not as unused.
+     */
+    @MavenTest
+    @Order(4)
+    @MavenProjectSources(sources = NEXT_RELEASE)
+    @MavenGoal("verify")
+    @MavenProfile("expired-ignore")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "1.0.0")
+    void resolved_baseline_expires_ignore(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .anyMatch(line -> line.startsWith("[minor] param greet.greeting: added"))
+            .noneMatch(line -> line.contains(" - ignored: "));
+        assertThat(result).out().warn()
+            .contains("Expired <ignore> greet.greeting: baseline 1.0.0 is not older than until 1.0.0; remove it.")
+            .noneMatch(line -> line.startsWith("Unused <ignore>"));
+    }
+
     @MavenTest
     @Order(5)
     @MavenProjectSources(sources = NEXT_RELEASE)
