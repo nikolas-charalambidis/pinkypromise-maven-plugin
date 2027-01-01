@@ -108,16 +108,12 @@ public class BehaviorChange {
             String.format(Locale.ROOT, "declared behavior change since %s", since.strip()), null);
     }
 
-    /** Returns the kind of a subject: {@code plugin}, {@code goal}, {@code goal.param} or {@code goal.param.a}. */
+    /** Returns the kind of a subject: {@code plugin}, {@code goal}, or {@code goal.param} (also a part of it). */
     private static Kind kind(String name) {
         if ("plugin".equals(name)) {
             return Kind.PLUGIN;
         }
-        int dot = name.indexOf('.');
-        if (dot < 0) {
-            return Kind.GOAL;
-        }
-        return name.indexOf('.', dot + 1) < 0 ? Kind.PARAM : Kind.PROPERTY;
+        return name.indexOf('.') < 0 ? Kind.GOAL : Kind.PARAM;
     }
 
     private Level parsedLevel() {

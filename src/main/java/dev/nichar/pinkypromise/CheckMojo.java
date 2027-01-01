@@ -80,21 +80,11 @@ public class CheckMojo extends AbstractContractFileMojo {
     private MavenSession session;
 
     /**
-     * The project's classes and runtime dependencies, to read the constants of enum parameters and the properties of
-     * parameter types, which a baseline's embedded contract carries.
+     * The project's classes and runtime dependencies, to read the constants of enum parameters, which a baseline's
+     * embedded contract carries.
      */
     @Parameter(defaultValue = "${project.runtimeClasspathElements}", readonly = true, required = true)
     private List<String> classpathElements = List.of();
-
-    /**
-     * The types that custom converters read parameters into, when they differ from the declared parameter types. The
-     * properties of a mapped parameter, with their constants and defaults, are read from its {@code type} instead of
-     * the declared one; the parameter line keeps its declared type. Each has a {@code parameter}
-     * ({@code goal.parameter}, an editable parameter of the plugin) and a {@code type} (a class of the plugin or its
-     * runtime dependencies, a nested class as {@code Outer$Inner} or {@code Outer.Inner}).
-     */
-    @Parameter
-    private List<ConfigurationType> configurationTypes = new ArrayList<>();
 
     /**
      * The released version to compare with, resolved as {@code groupId:artifactId:jar:version} from the repositories.
@@ -231,7 +221,6 @@ public class CheckMojo extends AbstractContractFileMojo {
         try {
             ignores.forEach(Ignore::validate);
             behaviorChanges.forEach(BehaviorChange::validate);
-            ConfigurationType.byParameter(configurationTypes);
         } catch (IllegalArgumentException e) {
             throw new MojoExecutionException(e.getMessage(), e);
         }
@@ -243,7 +232,7 @@ public class CheckMojo extends AbstractContractFileMojo {
         }
         Level allowed = allowed(version);
         Contract old = baselineContract(version);
-        Contract current = withSections(currentContract(classpathElements, configurationTypes));
+        Contract current = withSections(currentContract(classpathElements));
         logSections(old, current);
         List<Change> changes = new ArrayList<>(ContractComparator.compare(old, current, ignores));
         warnUnusedIgnores(changes);

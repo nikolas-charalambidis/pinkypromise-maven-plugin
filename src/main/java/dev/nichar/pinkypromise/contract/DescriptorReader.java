@@ -157,45 +157,6 @@ public final class DescriptorReader {
         return new Contract(entries);
     }
 
-    /**
-     * Reads the Mojo class of each goal of a plugin descriptor, where {@link ClassReader} looks up the generic types
-     * of collection parameters, which {@code plugin.xml} gives without their element type.
-     *
-     * @param in the descriptor XML
-     * @return the fully qualified class names by goal, in descriptor order
-     * @throws IOException when the XML cannot be parsed
-     */
-    public static Map<String, String> implementations(InputStream in) throws IOException {
-        return byGoal(in, "implementation");
-    }
-
-    /**
-     * Reads the configurator of each goal of a plugin descriptor that declares one: the role hint of the
-     * {@code ComponentConfigurator} Maven configures the Mojo with ({@code @Mojo(configurator = ...)}). It is not part
-     * of the contract: users do not see it, but a custom configurator may read the configuration into other types than
-     * the parameter types, so the properties {@link ClassReader} reads from them may not match the POM.
-     *
-     * @param in the descriptor XML
-     * @return the configurator role hints by goal, in descriptor order; goals without one are left out
-     * @throws IOException when the XML cannot be parsed
-     */
-    public static Map<String, String> configurators(InputStream in) throws IOException {
-        return byGoal(in, "configurator");
-    }
-
-    /** Returns the non-empty text of a child element of each {@code <mojo>} by goal, in descriptor order. */
-    private static Map<String, String> byGoal(InputStream in, String name) throws IOException {
-        Map<String, String> values = new LinkedHashMap<>();
-        for (Element mojo : children(child(root(in), "mojos"), "mojo")) {
-            String goal = text(mojo, "goal");
-            String value = text(mojo, name);
-            if (goal != null && value != null && !value.isEmpty()) {
-                values.put(goal, value);
-            }
-        }
-        return values;
-    }
-
     /** Parses a plugin descriptor and returns its root element. */
     private static Element root(InputStream in) throws IOException {
         Element root;

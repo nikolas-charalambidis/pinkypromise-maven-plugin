@@ -11,9 +11,7 @@ import java.util.regex.Pattern;
 
 /**
  * Kind of a contract entry: one of the built-in kinds ({@link #PLUGIN}, {@link #GOAL} and {@link #PARAM}, read from the
- * plugin descriptor, and {@link #PROPERTY}, a settable property of a parameter's type such as
- * {@code property scan.patterns.overrides}, which {@link ClassReader} reads from the plugin's classes), or an extra
- * section written by the plugin's build, such as {@code pattern} ({@link #section}).
+ * plugin descriptor), or an extra section written by the plugin's build, such as {@code pattern} ({@link #section}).
  * The keyword of a kind is the first word of its contract lines.
  *
  * <p>
@@ -28,7 +26,7 @@ import java.util.regex.Pattern;
 public record Kind(String keyword, boolean section) implements Comparable<Kind> {
 
     /** The keywords of the built-in kinds, in contract order. */
-    private static final List<String> BUILT_IN = List.of("plugin", "goal", "param", "property");
+    private static final List<String> BUILT_IN = List.of("plugin", "goal", "param");
 
     /**
      * A section name: lower-case letters and digits, starting with a letter, with single hyphens between them, e.g.
@@ -44,9 +42,6 @@ public record Kind(String keyword, boolean section) implements Comparable<Kind> 
 
     /** An editable parameter of a goal. */
     public static final Kind PARAM = new Kind("param", false);
-
-    /** A settable property of a parameter's type, at any depth. */
-    public static final Kind PROPERTY = new Kind("property", false);
 
     /**
      * Creates a kind.
@@ -83,10 +78,10 @@ public record Kind(String keyword, boolean section) implements Comparable<Kind> 
     /**
      * Returns the built-in kinds, in contract order.
      *
-     * @return {@link #PLUGIN}, {@link #GOAL}, {@link #PARAM} and {@link #PROPERTY}
+     * @return {@link #PLUGIN}, {@link #GOAL} and {@link #PARAM}
      */
     public static List<Kind> builtIns() {
-        return List.of(PLUGIN, GOAL, PARAM, PROPERTY);
+        return List.of(PLUGIN, GOAL, PARAM);
     }
 
     /**
@@ -104,7 +99,7 @@ public record Kind(String keyword, boolean section) implements Comparable<Kind> 
      * Tells whether a keyword is the keyword of a built-in kind.
      *
      * @param keyword the keyword
-     * @return {@code true} for {@code plugin}, {@code goal}, {@code param} and {@code property}
+     * @return {@code true} for {@code plugin}, {@code goal} and {@code param}
      */
     public static boolean isBuiltIn(String keyword) {
         return BUILT_IN.contains(keyword);

@@ -4,10 +4,10 @@
 
 | Goal | Default phase | What it does |
 |---|---|---|
-| `pinkypromise:check` | `verify` | Compares the built `plugin.xml`, with the constants of enum parameters and the properties of parameter types and their defaults, with the baseline release (its embedded contract, otherwise its `plugin.xml`) and fails when the needed SemVer level exceeds the allowed one. Without a baseline it does nothing. Resolves the runtime dependencies. |
+| `pinkypromise:check` | `verify` | Compares the built `plugin.xml`, with the constants of enum parameters, with the baseline release (its embedded contract, otherwise its `plugin.xml`) and fails when the needed SemVer level exceeds the allowed one. Without a baseline it does nothing. Resolves the runtime dependencies. |
 | `pinkypromise:dump` | `process-classes` | Writes the contract as a committed, human-readable file, one line per goal and parameter. See [Contract file](contract-file.md). |
 | `pinkypromise:verify-dump` | `verify` | Fails when the committed contract file is stale, so every contract change is a reviewed diff. |
-| `pinkypromise:embed` | `process-classes` | Writes the contract, with the constants of enum parameters and the properties of parameter types and their defaults, to `META-INF/pinkypromise/plugin-contract.txt` in the build output, so it is packaged into the JAR and later releases are compared with it. Resolves the runtime dependencies, and creates the beans of parameter types to read their defaults, which runs their constructors. See [Embedded contract](contract-file.md#embedded-contract). |
+| `pinkypromise:embed` | `process-classes` | Writes the contract, with the constants of enum parameters, to `META-INF/pinkypromise/plugin-contract.txt` in the build output, so it is packaged into the JAR and later releases are compared with it. Resolves the runtime dependencies; reads the classes without running their code. See [Embedded contract](contract-file.md#embedded-contract). |
 | `pinkypromise:compare` | none | Compares two contracts given as files (each a contract file, a `plugin.xml` or a plugin JAR) and reports the needed SemVer level, without a project or a build. Fails only with `allowedLevel`. See [Comparing two files](#comparing-two-files). |
 
 Goals only run on `maven-plugin` projects; others are skipped. `compare` needs no project at all.
@@ -49,7 +49,6 @@ mvn process-classes pinkypromise:dump                                           
 | `branchRules` | | check | `release/{X}.{Y}.x` and `*` | The rules that map the base branch to the baseline and the allowed level; see [Branch rules](#branch-rules). |
 | `ignores` | | check | | Accepted changes; see [Ignores](#ignores). |
 | `behaviorChanges` | | check | | Behavior changes the descriptor cannot show; see [Behavior changes](#behavior-changes). |
-| `configurationTypes` | | check, embed | | The types that custom converters read parameters into, whose properties are read instead of those of the declared types; see [Custom converters](#custom-converters). |
 | `failOnViolation` | `pinkypromise.failOnViolation` | check, compare | `true` | Fail, or only warn. |
 | `outputDirectory` | `pinkypromise.outputDirectory` | check, compare | `${project.build.directory}`; `compare`: `target` in the directory Maven runs in | Where `pinkypromise-report.md` and `pinkypromise-report.json` go. |
 | `githubSummary` | `pinkypromise.githubSummary` | check, compare | `true` | Append the Markdown report to `$GITHUB_STEP_SUMMARY` when set. |
@@ -60,7 +59,7 @@ mvn process-classes pinkypromise:dump                                           
 | `newContract` | `pinkypromise.new` | compare | | The new contract, e.g. of a pull request, in the same forms. Required. |
 | `skip` | `pinkypromise.skip` | all | `false` | Skip. |
 
-`embed` takes only `configurationTypes` and `skip`; it always writes to `${project.build.outputDirectory}/META-INF/pinkypromise/plugin-contract.txt`, where `check` looks for it.
+`embed` takes only `skip`; it always writes to `${project.build.outputDirectory}/META-INF/pinkypromise/plugin-contract.txt`, where `check` looks for it.
 
 `allowedLevel` and `targetVersion` are mutually exclusive. With a local `baseline` the baseline version is unknown, so `allowedLevel` is required.
 
@@ -187,38 +186,11 @@ It counts like a detected change as long as the baseline is older than `since`, 
 
 **Test it.** Declarations depend on the author noticing. Integration tests that assert the exact outcome per parameter value (exit code, files written, log lines), e.g. with [itf](https://github.com/khmarbaise/maven-it-extension), catch the change the author did not notice: the test breaks, and updating it is the moment to add the `<behaviorChange>`.
 
-## Custom converters
+## Nested configuration
 
-The [properties of parameter types](contract-file.md#properties-of-parameter-types) are read from the declared type of each parameter. A plugin with a custom configurator or converter may read the POM configuration of a parameter into another type: facepalm's `PatternConfigConverter` reads `<patterns>` into its nested class `PatternConfigConverter.Configuration`, while the parameter's type `PatternConfig` has final fields only. The contract then stops at `property scan.patterns.overrides type=java.util.List`, and renaming a property users set (such as `regex`) is not reported. pinkypromise cannot find that type itself, as it is chosen in the converter's code; name it with a `<configurationType>`, on the plugin so that `embed` and `check` build the same contract:
+pinkypromise does not read the fields of parameter types such as facepalm's `<patterns>`: which of them the POM can set, and how, is decided by Maven's configurator and by the plugin's own converters, and guessing it would mean emulating Maven. The contract covers what `plugin.xml` declares and the constants of enum parameters.
 
-```xml
-<plugin>
-    <groupId>dev.nichar</groupId>
-    <artifactId>pinkypromise-maven-plugin</artifactId>
-    <configuration>
-        <configurationTypes>
-            <configurationType>
-                <parameter>scan.patterns</parameter>
-                <type>dev.nichar.facepalm.configurator.PatternConfigConverter$Configuration</type>
-            </configurationType>
-        </configurationTypes>
-    </configuration>
-    <executions>
-        <execution>
-            <goals>
-                <goal>embed</goal>
-                <goal>check</goal>
-            </goals>
-        </execution>
-    </executions>
-</plugin>
-```
-
-- `parameter`: an editable parameter of the plugin, as `goal.parameter`. Map each goal's parameter separately.
-- `type`: a class of the plugin or its runtime dependencies; a nested class as its binary name `Outer$Inner` or as `Outer.Inner`.
-- The mapped type is walked exactly like a declared one: its properties, the constants of its enums, and its defaults (from its no-arg constructor) are in the contract, with the same depth limit and cycle handling. If the mapped type is itself an enum, its constants are the parameter's `values`.
-- The `param` line keeps its declared `type`, so a mapping changes only the `property` lines (and `values`). Adding a mapping to a plugin whose baseline was embedded without it reports the new properties as added (minor) and the old ones as removed (major); accept the latter with an [`<ignore>`](#ignores) if the POM shape did not change.
-- A parameter that is not an editable parameter of the plugin, a type that cannot be loaded or is not on the plugin's class path, a mapping without `parameter` or `type`, and a parameter mapped twice fail the build with a message naming it.
+To have nested configuration compared, write it from the plugin's own build as an [extra section](contract-file.md#extra-sections), e.g. `META-INF/pinkypromise/extra/pattern-field.txt` with one line per field users set. The section is then the plugin author's claim, compared like any other section. For a change the contract cannot show, declare a [behavior change](#behavior-changes).
 
 ## Reports
 
