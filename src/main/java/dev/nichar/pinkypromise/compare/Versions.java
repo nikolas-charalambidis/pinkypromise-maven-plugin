@@ -42,8 +42,8 @@ public final class Versions {
     }
 
     /**
-     * Returns the highest level a release may need when going from the baseline to the target version, under SemVer.
-     * Below 1.0.0 a minor bump allows a major change and a patch bump a minor one, as is common practice.
+     * Returns the highest level a release may need when going from the baseline to the target version, under SemVer:
+     * the level of the step.
      *
      * @param baseline the released baseline version, e.g. {@code 1.1.0}
      * @param target the version being built, e.g. {@code 1.1.1}
@@ -60,11 +60,18 @@ public final class Versions {
         if (!next.get(0).equals(base.get(0))) {
             return Level.MAJOR;
         }
-        boolean initial = base.get(0) == 0;
-        if (!next.get(1).equals(base.get(1))) {
-            return initial ? Level.MAJOR : Level.MINOR;
-        }
-        return initial ? Level.MINOR : Level.PATCH;
+        return next.get(1).equals(base.get(1)) ? Level.PATCH : Level.MINOR;
+    }
+
+    /**
+     * Tells whether a version is in initial development (SemVer major version zero, {@code 0.y.z}), where anything
+     * may change at any time.
+     *
+     * @param version the version, e.g. {@code 0.3.1}
+     * @return {@code true} when its major number is 0
+     */
+    public static boolean initialDevelopment(String version) {
+        return triple(version).get(0) == 0;
     }
 
     private static List<Integer> triple(String version) {

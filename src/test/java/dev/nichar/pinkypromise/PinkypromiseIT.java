@@ -186,6 +186,42 @@ class PinkypromiseIT {
     }
 
     /**
+     * In initial development, the minor step from 0.1.0 to 0.2.0 allows the breaking change.
+     */
+    @MavenTest
+    @MavenProjectSources(sources = GREETER)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baseline", content = "baselines/breaking.txt")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "0.1.0")
+    @SystemProperty(value = "pinkypromise.targetVersion", content = "0.2.0")
+    void check_allows_breaking_change_in_initial_development(final MavenExecutionResult result) {
+        assertThat(result).isSuccessful();
+
+        assertThat(result).out().info()
+            .contains("Baseline 0.1.0 is in initial development (0.y.z): major changes are allowed "
+                + "(pinkypromise.zeroMajorAllowsBreaking).", "Needs: major (allowed: major).")
+            .anyMatch(line -> line.startsWith("[major] param greet.name: property changed from name to greet.name"));
+    }
+
+    /**
+     * Without {@code zeroMajorAllowsBreaking}, the minor step from 0.1.0 to 0.2.0 allows only minor changes.
+     */
+    @MavenTest
+    @MavenProjectSources(sources = GREETER)
+    @MavenGoal("verify")
+    @SystemProperty(value = "pinkypromise.baseline", content = "baselines/breaking.txt")
+    @SystemProperty(value = "pinkypromise.baselineVersion", content = "0.1.0")
+    @SystemProperty(value = "pinkypromise.targetVersion", content = "0.2.0")
+    @SystemProperty(value = "pinkypromise.zeroMajorAllowsBreaking", content = "false")
+    void check_fails_on_breaking_change_in_initial_development_without_zero_major_allows_breaking(
+                                                                                                  final MavenExecutionResult result) {
+        assertThat(result).isFailure();
+
+        assertThat(result).out().error().contains(MAJOR_VERDICT);
+        assertThat(result).out().info().noneMatch(line -> line.contains("initial development"));
+    }
+
+    /**
      * An {@code <ignore>} accepts the renamed property, so only the minor change counts; the second ignore matches
      * nothing and warns.
      */

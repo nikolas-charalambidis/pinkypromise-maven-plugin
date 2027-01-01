@@ -53,8 +53,10 @@ import org.eclipse.aether.version.Version;
  * <p>
  * The allowed level comes from {@code allowedLevel} when set, otherwise from the step between {@code baselineVersion}
  * and {@code targetVersion} (the project version when not set). With {@code baseBranch} or {@code ci}, the branch rules
- * derive the baseline range and the allowed level from the branch the change goes into. Without a baseline, or with a
- * range that has no release yet, the goal does nothing.
+ * derive the baseline range and the allowed level from the branch the change goes into. With a baseline in initial
+ * development ({@code 0.y.z}) and {@code zeroMajorAllowsBreaking}, a derived level is raised: a minor step allows major
+ * changes and a patch step minor ones, and a branch rule's {@code minor} allows major; an explicit {@code allowedLevel}
+ * is kept. Without a baseline, or with a range that has no release yet, the goal does nothing.
  * </p>
  */
 @Mojo(name = "check", defaultPhase = LifecyclePhase.VERIFY, threadSafe = true, requiresDependencyResolution = ResolutionScope.RUNTIME)
@@ -115,6 +117,15 @@ public class CheckMojo extends AbstractContractFileMojo {
      */
     @Parameter(property = "pinkypromise.allowedLevel")
     private String allowedLevel;
+
+    /**
+     * Follows SemVer's initial development: with a baseline {@code 0.y.z}, anything may change. A minor step of the
+     * target version (e.g. {@code 0.1.0} to {@code 0.2.0}) then allows major changes and a patch step minor ones, and
+     * a branch rule's {@code minor} allows {@code major}. An explicit {@code allowedLevel} is kept. With {@code false},
+     * a 0.y.z version follows the same rules as 1.0.0 and above.
+     */
+    @Parameter(property = "pinkypromise.zeroMajorAllowsBreaking", defaultValue = "true")
+    private boolean zeroMajorAllowsBreaking = true;
 
     /**
      * The branch the change goes into: a pull request's target branch, or the pushed branch. The first of the
@@ -186,6 +197,9 @@ public class CheckMojo extends AbstractContractFileMojo {
      */
     @Parameter(property = "pinkypromise.githubAnnotations")
     private Boolean githubAnnotations;
+
+    /** Whether the branch rules set {@code allowedLevel}, so initial development may raise it. */
+    private boolean levelFromBranchRules;
 
     /** Reads an environment variable; replaced in tests. */
     UnaryOperator<String> environment = System::getenv;
@@ -285,6 +299,7 @@ public class CheckMojo extends AbstractContractFileMojo {
             : isBlank(targetVersion) ? null : "pinkypromise.targetVersion";
         if (explicitLevel == null) {
             allowedLevel = derivation.allowedLevel().label();
+            levelFromBranchRules = true;
         } else {
             getLog().info(BRANCH_RULES + explicitLevel + " is set, it wins over the derived allowed level.");
         }
@@ -362,17 +377,37 @@ public class CheckMojo extends AbstractContractFileMojo {
                     throw new MojoExecutionException("Set pinkypromise.allowedLevel or pinkypromise.targetVersion, "
                         + "not both");
                 }
-                return Level.parse(allowedLevel);
+                Level level = Level.parse(allowedLevel);
+                return levelFromBranchRules && level == Level.MINOR ? initialDevelopment(version, level) : level;
             }
             if (version == null) {
                 throw new MojoExecutionException("With a local pinkypromise.baseline, set pinkypromise.allowedLevel: "
                     + "the baseline version is unknown");
             }
-            return Versions.allowedLevel(version, target());
+            Level step = Versions.allowedLevel(version, target());
+            return step == Level.MAJOR ? step : initialDevelopment(version, step);
         } catch (IllegalArgumentException e) {
             throw new MojoExecutionException(e.getMessage()
                 + "; set pinkypromise.targetVersion (e.g. 1.2.0) or pinkypromise.allowedLevel", e);
         }
+    }
+
+    /**
+     * Raises a derived allowed level by one when the baseline is in initial development ({@code 0.y.z}) and
+     * {@code zeroMajorAllowsBreaking} is on.
+     *
+     * @param version the baseline version, or {@code null} when unknown
+     * @param level the derived level, lower than major
+     * @return the raised level, or the level itself
+     */
+    private Level initialDevelopment(String version, Level level) {
+        if (!zeroMajorAllowsBreaking || version == null || !Versions.initialDevelopment(version)) {
+            return level;
+        }
+        Level raised = level == Level.PATCH ? Level.MINOR : Level.MAJOR;
+        getLog().info("Baseline " + version + " is in initial development (0.y.z): " + raised.label() + " changes are "
+            + "allowed (pinkypromise.zeroMajorAllowsBreaking).");
+        return raised;
     }
 
     private Contract baselineContract(String version) throws MojoExecutionException {

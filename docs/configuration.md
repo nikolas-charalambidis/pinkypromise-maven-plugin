@@ -41,8 +41,9 @@ mvn process-classes pinkypromise:dump                                           
 |---|---|---|---|---|
 | `baselineVersion` | `pinkypromise.baselineVersion` | check | | Released version to compare with, resolved as `groupId:artifactId:jar:version` from the project and plugin repositories. A version range such as `[1.1,1.2)` or `[0,)` selects the highest release in it; see [Baseline range](#baseline-range). |
 | `baseline` | `pinkypromise.baseline` | check | | Local baseline instead: a plugin JAR (its embedded contract when it has one, otherwise its `plugin.xml`), a `plugin.xml` or a contract file. Needs `allowedLevel`. Useful offline. |
-| `targetVersion` | `pinkypromise.targetVersion` | check | project version | Version being released. The allowed level is the step from the baseline (below 1.0.0, a minor step allows major, a patch step minor). Set it when the project version is a CI-friendly placeholder such as `0.0.0-SNAPSHOT`. |
+| `targetVersion` | `pinkypromise.targetVersion` | check | project version | Version being released. The allowed level is the step from the baseline (below 1.0.0 with `zeroMajorAllowsBreaking`, a minor step allows major, a patch step minor); see [Allowed level](rules.md#allowed-level). Set it when the project version is a CI-friendly placeholder such as `0.0.0-SNAPSHOT`. |
 | `allowedLevel` | `pinkypromise.allowedLevel` | check, compare | | `patch`, `minor` or `major`, instead of `targetVersion`. `compare` without it only reports. |
+| `zeroMajorAllowsBreaking` | `pinkypromise.zeroMajorAllowsBreaking` | check | `true` | With a baseline in initial development (`0.y.z`), raise the derived allowed level: a minor step of `targetVersion` (`0.1.0` → `0.2.0`) allows major, a patch step minor, and a branch rule's `minor` allows major. A branch rule's `patch` and an explicit `allowedLevel` are kept. `false`: 0.y.z follows the same rules as 1.0.0 and above. See [Allowed level](rules.md#allowed-level). |
 | `baseBranch` | `pinkypromise.baseBranch` | check | | The branch the change goes into: a pull request's target branch, or the pushed branch. The first matching [branch rule](#branch-rules) derives `baselineVersion` and `allowedLevel`. Not set: read from the CI with `ci`. |
 | `milestone` | `pinkypromise.milestone` | check | | The milestone of the change, e.g. `2.0.0`; a rule's `majorMilestone` that matches it allows `major`. Not set: read from the CI with `ci`, where the CI has one. |
 | `ci` | `pinkypromise.ci` | check | | Read `baseBranch` and `milestone` from a CI's environment when they are not set: `github`, `gitlab`, `bitbucket`, `azure`, `jenkins`, or `auto` to detect the CI; see [CI setup](ci.md). |
@@ -62,6 +63,12 @@ mvn process-classes pinkypromise:dump                                           
 `embed` takes only `skip`; it always writes to `${project.build.outputDirectory}/META-INF/pinkypromise/plugin-contract.txt`, where `check` looks for it.
 
 `allowedLevel` and `targetVersion` are mutually exclusive. With a local `baseline` the baseline version is unknown, so `allowedLevel` is required.
+
+The allowed level is `allowedLevel` when set; otherwise the step from the baseline to `targetVersion`, or the level of the matching [branch rule](#branch-rules). A baseline in initial development (`0.y.z`) raises a derived level with `zeroMajorAllowsBreaking` (the default), as SemVer lets anything change before 1.0.0; `check` logs it:
+
+```
+[INFO] Baseline 0.3.1 is in initial development (0.y.z): major changes are allowed (pinkypromise.zeroMajorAllowsBreaking).
+```
 
 ## Comparing two files
 
@@ -140,6 +147,7 @@ With `baseBranch`, or `ci` to read it from the CI, `check` derives `baselineVers
 ```
 
 - Explicit `baselineVersion` or `baseline` win over the derived baseline, explicit `allowedLevel` or `targetVersion` over the derived level; `check` logs which one won.
+- With a baseline in initial development (`0.y.z`, e.g. `[0,)` resolves to `0.3.1`), a rule's `minor` allows major changes (`zeroMajorAllowsBreaking`); `patch`, e.g. on `release/0.3.x`, stays patch.
 - A base branch that no rule matches derives nothing, and so does a build without a base branch (a tag build, a GitHub event other than a pull request or push); `check` then runs as without the rules, which skips it unless a baseline is set.
 - Without `baseBranch` and `ci` nothing is derived and the CI's environment is not read.
 

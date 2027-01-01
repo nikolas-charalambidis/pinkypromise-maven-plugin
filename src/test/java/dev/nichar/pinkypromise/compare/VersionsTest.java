@@ -21,11 +21,18 @@ class VersionsTest {
         "1.1.0, 1.1.1-SNAPSHOT, PATCH",
         "1.5.0, 1.6.0, MINOR",
         "1.1, 1.2, MINOR",
-        "0.3.0, 0.3.1, MINOR",
-        "0.3.0, 0.4.0, MAJOR",
+        "0.3.0, 0.3.1, PATCH",
+        "0.3.0, 0.4.0, MINOR",
         "0.3.0, 1.0.0, MAJOR" })
     void allowedLevel(String baseline, String target, Level expected) {
         assertThat(Versions.allowedLevel(baseline, target)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "0.3.1, true", "0.1, true", "0.0.1-SNAPSHOT, true", "1.0.0, false", "10.0.0, false" })
+    void initialDevelopment(String version, boolean expected) {
+        assertThat(Versions.initialDevelopment(version)).isEqualTo(expected);
     }
 
     @ParameterizedTest
