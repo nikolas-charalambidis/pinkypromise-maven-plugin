@@ -28,7 +28,12 @@ import java.util.Objects;
  *
  * <p>
  * A rule with {@code <skip>true</skip>} skips the check on the branches it matches, e.g. {@code dependabot/*}; it has
- * only a {@code branch}.
+ * only a {@code branch}, and possibly a {@code sourceBranch}.
+ * </p>
+ *
+ * <p>
+ * A rule with a {@code <sourceBranch>} matches only a pull request whose source branch matches too, e.g.
+ * {@code dependabot/*}.
  * </p>
  */
 public class BranchRule {
@@ -38,6 +43,13 @@ public class BranchRule {
      * any characters including {@code /}, every other character is literal. Mandatory.
      */
     private String branch;
+
+    /**
+     * The source branch of a pull request, e.g. {@code dependabot/*}: {@code *} matches any characters including
+     * {@code /}, every other character is literal; no placeholder. Optional: when set, the rule matches only when the
+     * source branch is known and matches, in addition to {@code branch}.
+     */
+    private String sourceBranch;
 
     /**
      * The baseline version or range, e.g. {@code [{X}.{Y},{X}.{Y+1})}: {@code {X}}, {@code {Y}}, {@code {Z}},
@@ -96,6 +108,24 @@ public class BranchRule {
     }
 
     /**
+     * Returns the source branch pattern.
+     *
+     * @return e.g. {@code dependabot/*}, or {@code null}
+     */
+    public String getSourceBranch() {
+        return sourceBranch;
+    }
+
+    /**
+     * Sets the source branch pattern.
+     *
+     * @param sourceBranch e.g. {@code dependabot/*}, or {@code null}
+     */
+    public void setSourceBranch(String sourceBranch) {
+        this.sourceBranch = sourceBranch;
+    }
+
+    /**
      * Returns the baseline template.
      *
      * @return e.g. {@code [{X}.{Y},{X}.{Y+1})}
@@ -151,10 +181,12 @@ public class BranchRule {
 
     @Override
     public String toString() {
+        String branches = sourceBranch == null ? branch : branch + " from " + sourceBranch;
         if (skip) {
-            return branch + ": skip";
+            return branches + ": skip";
         }
-        StringBuilder text = new StringBuilder(branch).append(": ").append(baseline).append(", ").append(allowedLevel);
+        StringBuilder text = new StringBuilder(branches).append(": ").append(baseline).append(", ").append(
+            allowedLevel);
         milestones.forEach(milestone -> text.append(", ").append(milestone));
         if (majorMilestone != null) {
             text.append(", major on milestone ").append(majorMilestone);
@@ -165,6 +197,7 @@ public class BranchRule {
     @Override
     public boolean equals(Object o) {
         return o instanceof BranchRule other && Objects.equals(branch, other.branch)
+            && Objects.equals(sourceBranch, other.sourceBranch)
             && Objects.equals(baseline, other.baseline) && Objects.equals(allowedLevel, other.allowedLevel)
             && Objects.equals(milestones, other.milestones) && Objects.equals(majorMilestone, other.majorMilestone)
             && skip == other.skip;
@@ -172,6 +205,6 @@ public class BranchRule {
 
     @Override
     public int hashCode() {
-        return Objects.hash(branch, baseline, allowedLevel, milestones, majorMilestone, skip);
+        return Objects.hash(branch, sourceBranch, baseline, allowedLevel, milestones, majorMilestone, skip);
     }
 }

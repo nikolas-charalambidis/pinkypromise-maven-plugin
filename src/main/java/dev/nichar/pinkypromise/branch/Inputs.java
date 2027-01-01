@@ -12,21 +12,31 @@ import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 /**
- * The inputs of the branch rules: the base branch and the milestone, each with where it came from.
+ * The inputs of the branch rules: the base branch, the source branch and the milestone, each with where it came from.
  *
  * @param baseBranch the base branch, or {@code null} when there is none
  * @param baseBranchSource where the base branch came from, e.g. {@code GITHUB_BASE_REF}, or why there is none
+ * @param sourceBranch the source branch of a pull request, or {@code null} when there is none, e.g. on a push
+ * @param sourceBranchSource where the source branch came from, e.g. {@code GITHUB_HEAD_REF}, or {@code null}
  * @param milestone reads the milestone, at most once and only when a rule needs it; returns {@code null} when there
  * is none
  * @param milestoneSource where the milestone comes from, e.g. {@code pinkypromise.milestone}
  */
-public record Inputs(String baseBranch, String baseBranchSource, Supplier<String> milestone, String milestoneSource) {
+public record Inputs(String baseBranch,
+        String baseBranchSource,
+        String sourceBranch,
+        String sourceBranchSource,
+        Supplier<String> milestone,
+        String milestoneSource) {
 
     /** The prefix of the log lines. */
     static final String PREFIX = "Branch rules: ";
 
     /** The source of an explicit base branch. */
     private static final String BASE_BRANCH_PROPERTY = "pinkypromise.baseBranch";
+
+    /** The source of an explicit source branch. */
+    private static final String SOURCE_BRANCH_PROPERTY = "pinkypromise.sourceBranch";
 
     /** The source of an explicit milestone. */
     private static final String MILESTONE_PROPERTY = "pinkypromise.milestone";
@@ -35,6 +45,7 @@ public record Inputs(String baseBranch, String baseBranchSource, Supplier<String
      * Returns the inputs: the explicit values, completed from the CI's environment.
      *
      * @param baseBranch the explicit base branch, or {@code null}
+     * @param sourceBranch the explicit source branch, or {@code null}
      * @param milestone the explicit milestone, or {@code null}
      * @param ci the CI to read when a value is not set ({@code github}, ..., or {@code auto}), or {@code null}
      * @param environment reads an environment variable
@@ -43,15 +54,20 @@ public record Inputs(String baseBranch, String baseBranchSource, Supplier<String
      * @throws IllegalArgumentException when the CI is unknown
      */
     public static Inputs resolve(String baseBranch,
+                                 String sourceBranch,
                                  String milestone,
                                  String ci,
                                  UnaryOperator<String> environment,
                                  Consumer<String> warn) {
         Inputs fromCi = fromCi(ci, environment, warn);
         Inputs base = isBlank(baseBranch) ? fromCi : of(baseBranch.strip(), BASE_BRANCH_PROPERTY);
+        Inputs source = isBlank(sourceBranch) ? fromCi
+            : fromCi.withSourceBranch(sourceBranch, SOURCE_BRANCH_PROPERTY);
         return isBlank(milestone)
-            ? new Inputs(base.baseBranch, base.baseBranchSource, fromCi.milestone, fromCi.milestoneSource)
-            : new Inputs(base.baseBranch, base.baseBranchSource, () -> milestone, MILESTONE_PROPERTY);
+            ? new Inputs(base.baseBranch, base.baseBranchSource, source.sourceBranch, source.sourceBranchSource,
+                fromCi.milestone, fromCi.milestoneSource)
+            : new Inputs(base.baseBranch, base.baseBranchSource, source.sourceBranch, source.sourceBranchSource,
+                () -> milestone, MILESTONE_PROPERTY);
     }
 
     private static Inputs fromCi(String ci, UnaryOperator<String> environment, Consumer<String> warn) {
@@ -65,7 +81,7 @@ public record Inputs(String baseBranch, String baseBranchSource, Supplier<String
         Inputs inputs = detected.get().read(environment, warn);
         return Ci.AUTO.equals(ci.strip().toLowerCase(Locale.ROOT)) && inputs.baseBranch != null
             ? new Inputs(inputs.baseBranch, inputs.baseBranchSource + ", " + detected.get() + " detected",
-                inputs.milestone, inputs.milestoneSource)
+                inputs.sourceBranch, inputs.sourceBranchSource, inputs.milestone, inputs.milestoneSource)
             : inputs;
     }
 
@@ -91,7 +107,19 @@ public record Inputs(String baseBranch, String baseBranchSource, Supplier<String
      */
     static Inputs of(String baseBranch, String source, Supplier<String> milestone, String milestoneSource) {
         return isBlank(baseBranch) ? none(source + " is not set")
-            : new Inputs(baseBranch.strip(), source, milestone, milestoneSource);
+            : new Inputs(baseBranch.strip(), source, null, null, milestone, milestoneSource);
+    }
+
+    /**
+     * Returns these inputs with a source branch.
+     *
+     * @param branch the source branch, or {@code null} or blank when there is none
+     * @param source where it came from, e.g. {@code GITHUB_HEAD_REF}
+     * @return the inputs, without a source branch when it is blank
+     */
+    Inputs withSourceBranch(String branch, String source) {
+        return isBlank(branch) ? new Inputs(baseBranch, baseBranchSource, null, null, milestone, milestoneSource)
+            : new Inputs(baseBranch, baseBranchSource, branch.strip(), source, milestone, milestoneSource);
     }
 
     /**
@@ -101,7 +129,7 @@ public record Inputs(String baseBranch, String baseBranchSource, Supplier<String
      * @return the inputs
      */
     static Inputs none(String reason) {
-        return new Inputs(null, reason, () -> null, null);
+        return new Inputs(null, reason, null, null, () -> null, null);
     }
 
     private static boolean isBlank(String text) {

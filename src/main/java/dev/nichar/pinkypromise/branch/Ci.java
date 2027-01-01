@@ -19,11 +19,14 @@ import java.util.stream.Collectors;
 
 /**
  * A CI system whose environment tells the base branch of a build: the target branch of a pull (or merge) request, or
- * the pushed branch. A tag build has no base branch.
+ * the pushed branch. A tag build has no base branch. A pull request also has a source branch, a push none.
  */
 public enum Ci {
 
-    /** GitHub Actions: {@code GITHUB_BASE_REF} on pull request events, {@code GITHUB_REF_NAME} on push. */
+    /**
+     * GitHub Actions: {@code GITHUB_BASE_REF} (source: {@code GITHUB_HEAD_REF}) on pull request events,
+     * {@code GITHUB_REF_NAME} on push.
+     */
     GITHUB("github", "GitHub Actions", "GITHUB_ACTIONS") {
         @Override
         Inputs read(UnaryOperator<String> environment, Consumer<String> warn) {
@@ -33,7 +36,8 @@ public enum Ci {
             }
             if (GITHUB_PULL_REQUEST_EVENTS.contains(event)) {
                 return Inputs.of(environment.apply("GITHUB_BASE_REF"), "GITHUB_BASE_REF",
-                    () -> githubMilestone(environment, warn), "the event file");
+                    () -> githubMilestone(environment, warn), "the event file")
+                    .withSourceBranch(environment.apply("GITHUB_HEAD_REF"), "GITHUB_HEAD_REF");
             }
             if (!"push".equals(event)) {
                 return Inputs.none("GitHub event " + event + " has no base branch");
@@ -46,8 +50,8 @@ public enum Ci {
     },
 
     /**
-     * GitLab CI: {@code CI_MERGE_REQUEST_TARGET_BRANCH_NAME} in a merge request pipeline, else
-     * {@code CI_COMMIT_BRANCH}.
+     * GitLab CI: {@code CI_MERGE_REQUEST_TARGET_BRANCH_NAME} (source: {@code CI_MERGE_REQUEST_SOURCE_BRANCH_NAME}) in
+     * a merge request pipeline, else {@code CI_COMMIT_BRANCH}.
      */
     GITLAB("gitlab", "GitLab CI", "GITLAB_CI") {
         @Override
@@ -55,27 +59,30 @@ public enum Ci {
             String target = environment.apply("CI_MERGE_REQUEST_TARGET_BRANCH_NAME");
             if (!isBlank(target)) {
                 return Inputs.of(target, "CI_MERGE_REQUEST_TARGET_BRANCH_NAME",
-                    () -> environment.apply("CI_MERGE_REQUEST_MILESTONE"), "CI_MERGE_REQUEST_MILESTONE");
+                    () -> environment.apply("CI_MERGE_REQUEST_MILESTONE"), "CI_MERGE_REQUEST_MILESTONE")
+                    .withSourceBranch(environment.apply("CI_MERGE_REQUEST_SOURCE_BRANCH_NAME"),
+                        "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME");
             }
             return branch(environment, "CI_COMMIT_BRANCH");
         }
     },
 
     /**
-     * Bitbucket Pipelines: {@code BITBUCKET_PR_DESTINATION_BRANCH} in a pull request pipeline, else
-     * {@code BITBUCKET_BRANCH}.
+     * Bitbucket Pipelines: {@code BITBUCKET_PR_DESTINATION_BRANCH} (source: {@code BITBUCKET_BRANCH}) in a pull request
+     * pipeline, else {@code BITBUCKET_BRANCH}.
      */
     BITBUCKET("bitbucket", "Bitbucket Pipelines", "BITBUCKET_BUILD_NUMBER") {
         @Override
         Inputs read(UnaryOperator<String> environment, Consumer<String> warn) {
-            return pullRequestOrBranch(environment, "BITBUCKET_PR_DESTINATION_BRANCH", "BITBUCKET_BRANCH");
+            return pullRequestOrBranch(environment, "BITBUCKET_PR_DESTINATION_BRANCH", "BITBUCKET_BRANCH",
+                "BITBUCKET_BRANCH");
         }
     },
 
     /**
-     * Azure Pipelines: {@code SYSTEM_PULLREQUEST_TARGETBRANCH} in a pull request build, else
-     * {@code BUILD_SOURCEBRANCH},
-     * without {@code refs/heads/}; another ref, such as a tag, has no base branch.
+     * Azure Pipelines: {@code SYSTEM_PULLREQUEST_TARGETBRANCH} (source: {@code SYSTEM_PULLREQUEST_SOURCEBRANCH}) in a
+     * pull request build, else {@code BUILD_SOURCEBRANCH}, without {@code refs/heads/}; another ref, such as a tag, has
+     * no base branch.
      */
     AZURE("azure", "Azure Pipelines", "TF_BUILD") {
         @Override
@@ -86,20 +93,20 @@ public enum Ci {
             if (isBlank(ref)) {
                 return Inputs.none(name + " is not set");
             }
-            if (ref.startsWith(HEADS)) {
-                return Inputs.of(ref.substring(HEADS.length()), name);
-            }
-            if (ref.startsWith("refs/")) {
+            if (ref.startsWith("refs/") && !ref.startsWith(HEADS)) {
                 return Inputs.none(name + " " + ref + " is not a branch");
             }
             // A pull request from GitHub has the bare branch name.
-            return Inputs.of(ref, name);
+            Inputs inputs = Inputs.of(withoutHeads(ref), name);
+            return isBlank(target) ? inputs
+                : inputs.withSourceBranch(withoutHeads(environment.apply("SYSTEM_PULLREQUEST_SOURCEBRANCH")),
+                    "SYSTEM_PULLREQUEST_SOURCEBRANCH");
         }
     },
 
     /**
-     * Jenkins (multibranch pipelines): {@code CHANGE_TARGET} in a pull request build, else {@code BRANCH_NAME}; a tag
-     * build ({@code TAG_NAME} set) has no base branch.
+     * Jenkins (multibranch pipelines): {@code CHANGE_TARGET} (source: {@code CHANGE_BRANCH}) in a pull request build,
+     * else {@code BRANCH_NAME}; a tag build ({@code TAG_NAME} set) has no base branch.
      */
     JENKINS("jenkins", "Jenkins", "JENKINS_URL") {
         @Override
@@ -108,7 +115,7 @@ public enum Ci {
             if (isBlank(environment.apply("CHANGE_TARGET")) && !isBlank(tag)) {
                 return Inputs.none("Jenkins build of the tag " + tag);
             }
-            return pullRequestOrBranch(environment, "CHANGE_TARGET", "BRANCH_NAME");
+            return pullRequestOrBranch(environment, "CHANGE_TARGET", "CHANGE_BRANCH", "BRANCH_NAME");
         }
     };
 
@@ -186,9 +193,18 @@ public enum Ci {
         return title;
     }
 
-    private static Inputs pullRequestOrBranch(UnaryOperator<String> environment, String target, String branch) {
+    private static Inputs pullRequestOrBranch(UnaryOperator<String> environment,
+                                              String target,
+                                              String source,
+                                              String branch) {
         String value = environment.apply(target);
-        return isBlank(value) ? branch(environment, branch) : Inputs.of(value, target);
+        return isBlank(value) ? branch(environment, branch)
+            : Inputs.of(value, target).withSourceBranch(environment.apply(source), source);
+    }
+
+    /** Strips {@code refs/heads/} from a ref. */
+    private static String withoutHeads(String ref) {
+        return ref != null && ref.startsWith(HEADS) ? ref.substring(HEADS.length()) : ref;
     }
 
     private static Inputs branch(UnaryOperator<String> environment, String name) {

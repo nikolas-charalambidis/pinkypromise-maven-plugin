@@ -20,7 +20,7 @@ class BranchRulesTest {
     private final AtomicInteger milestoneReads = new AtomicInteger();
 
     private Inputs inputs(String baseBranch, String milestone) {
-        return new Inputs(baseBranch, "test", () -> {
+        return new Inputs(baseBranch, "test", null, null, () -> {
             milestoneReads.incrementAndGet();
             return milestone;
         }, "the milestone source");
@@ -232,6 +232,71 @@ class BranchRulesTest {
             dev + " has an invalid <pattern> in its <milestone> 1: Unclosed group");
         assertInvalid(withMilestones(skipping("dev"), new MilestoneRule(".*", "major")),
             dev + " has <skip>, so it cannot have <milestones>");
+    }
+
+    private static BranchRule fromSource(BranchRule rule, String sourceBranch) {
+        rule.setSourceBranch(sourceBranch);
+        return rule;
+    }
+
+    private static Inputs withSource(String baseBranch, String sourceBranch) {
+        return Inputs.of(baseBranch, "GITHUB_BASE_REF").withSourceBranch(sourceBranch, "GITHUB_HEAD_REF");
+    }
+
+    @Test
+    void sourceBranchRuleSkipsPullRequestsFromMatchingBranches() {
+        BranchRules rules = new BranchRules(List.of(fromSource(skipping("*"), " dependabot/* "), new BranchRule("*",
+            "[0,)", "minor", null)));
+
+        Derivation skip = rules.derive(withSource("master", "dependabot/maven/foo"));
+        assertThat(skip.skip()).isTrue();
+        assertThat(skip.summary()).isEqualTo("Skipped: the branch rule '* from dependabot/*' matches the base branch "
+            + "master (GITHUB_BASE_REF) with source branch dependabot/maven/foo (GITHUB_HEAD_REF).");
+
+        Derivation other = rules.derive(withSource("master", "feature/dependabot/x"));
+        assertThat(other.skip()).isFalse();
+        assertThat(other.summary()).isEqualTo("Branch rules: base branch master (GITHUB_BASE_REF) matches the rule *: "
+            + "baseline [0,), allowed level minor.");
+    }
+
+    @Test
+    void sourceBranchRuleNeedsAKnownSourceBranch() {
+        BranchRules rules = new BranchRules(List.of(fromSource(skipping("*"), "*"), new BranchRule("master", "[0,)",
+            "minor", null)));
+
+        assertThat(rules.derive(Inputs.of("master", "GITHUB_REF_NAME")).skip()).isFalse();
+        assertThat(rules.derive(withSource("master", "anything")).skip()).isTrue();
+    }
+
+    @Test
+    void sourceBranchRuleMatchesTheBaseBranchToo() {
+        BranchRules rules = new BranchRules(List.of(fromSource(rule("release/{X}.{Y}.x", "[{X}.{Y},{X}.{Y+1})"),
+            "hotfix/*"), new BranchRule("*", "[0,)", "minor", null)));
+
+        Derivation hotfix = rules.derive(withSource("release/1.2.x", "hotfix/foo"));
+        assertThat(hotfix.baselineVersion()).isEqualTo("[1.2,1.3)");
+        assertThat(hotfix.summary()).isEqualTo("Branch rules: base branch release/1.2.x (GITHUB_BASE_REF) with source "
+            + "branch hotfix/foo (GITHUB_HEAD_REF) matches the rule release/{X}.{Y}.x from hotfix/*: baseline "
+            + "[1.2,1.3), allowed level patch.");
+        assertThat(rules.derive(withSource("master", "hotfix/foo")).baselineVersion()).isEqualTo("[0,)");
+        assertThat(rules.derive(withSource("release/1.2.x", "feature/foo")).allowedLevel()).isEqualTo(Level.MINOR);
+    }
+
+    @Test
+    void invalidSourceBranchesAreErrors() {
+        assertInvalid(fromSource(skipping("*"), "release/{X}.x"), "The <branchRule> of the branch '*' has the "
+            + "placeholder {X} in its <sourceBranch>; only * is allowed there");
+        assertInvalid(fromSource(rule("*", "[0,)"), " "), "The <branchRule> of the branch '*' has an empty "
+            + "<sourceBranch>");
+    }
+
+    @Test
+    void sourceBranchIsPartOfTheRule() {
+        BranchRule rule = fromSource(skipping("*"), "dependabot/*");
+
+        assertThat(rule).hasToString("* from dependabot/*: skip").isNotEqualTo(skipping("*"))
+            .hasSameHashCodeAs(fromSource(skipping("*"), "dependabot/*"));
+        assertThat(fromSource(rule("*", "[0,)"), "x")).hasToString("* from x: [0,), patch");
     }
 
     @Test

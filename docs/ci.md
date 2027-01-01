@@ -7,20 +7,21 @@
 | `release/X.Y.x` | `[X.Y,X.(Y+1))`, the latest release of the line | `patch` |
 | any other, e.g. `master` | `[0,)`, the latest release | `minor`, or `major` when the milestone is `X.0.0` |
 
-These are the defaults; `<branchRules>` replaces them, and a rule's `<milestones>` set which milestone raises the allowed level to which, never lowering it (see [Custom branch rules](#custom-branch-rules)). The base branch is a pull request's target branch, or the pushed branch on a push. `-Dpinkypromise.ci` reads it, and the milestone, from the CI's environment:
+These are the defaults; `<branchRules>` replaces them, and a rule's `<milestones>` set which milestone raises the allowed level to which, never lowering it (see [Custom branch rules](#custom-branch-rules)). The base branch is a pull request's target branch, or the pushed branch on a push. `-Dpinkypromise.ci` reads it, the source branch of a pull request (for rules with a `sourceBranch`) and the milestone from the CI's environment:
 
-| `ci` | Pull (merge) request | Push | Milestone |
-|---|---|---|---|
-| `github` | `GITHUB_BASE_REF` (`pull_request`, `pull_request_target`) | `GITHUB_REF_NAME` (`push`) | `pull_request.milestone.title` in `$GITHUB_EVENT_PATH` |
-| `gitlab` | `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` | `CI_COMMIT_BRANCH` | `CI_MERGE_REQUEST_MILESTONE` |
-| `bitbucket` | `BITBUCKET_PR_DESTINATION_BRANCH` | `BITBUCKET_BRANCH` | |
-| `azure` | `SYSTEM_PULLREQUEST_TARGETBRANCH` | `BUILD_SOURCEBRANCH` | |
-| `jenkins` | `CHANGE_TARGET` | `BRANCH_NAME` | |
-| `auto` | the CI whose marker is set: `GITHUB_ACTIONS`, `GITLAB_CI`, `BITBUCKET_BUILD_NUMBER`, `TF_BUILD` or `JENKINS_URL` | | |
+| `ci` | Pull (merge) request | Source branch | Push | Milestone |
+|---|---|---|---|---|
+| `github` | `GITHUB_BASE_REF` (`pull_request`, `pull_request_target`) | `GITHUB_HEAD_REF` | `GITHUB_REF_NAME` (`push`) | `pull_request.milestone.title` in `$GITHUB_EVENT_PATH` |
+| `gitlab` | `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` | `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME` | `CI_COMMIT_BRANCH` | `CI_MERGE_REQUEST_MILESTONE` |
+| `bitbucket` | `BITBUCKET_PR_DESTINATION_BRANCH` | `BITBUCKET_BRANCH` | `BITBUCKET_BRANCH` | |
+| `azure` | `SYSTEM_PULLREQUEST_TARGETBRANCH` | `SYSTEM_PULLREQUEST_SOURCEBRANCH` | `BUILD_SOURCEBRANCH` | |
+| `jenkins` | `CHANGE_TARGET` | `CHANGE_BRANCH` | `BRANCH_NAME` | |
+| `auto` | the CI whose marker is set: `GITHUB_ACTIONS`, `GITLAB_CI`, `BITBUCKET_BUILD_NUMBER`, `TF_BUILD` or `JENKINS_URL` | | | |
 
 - `refs/heads/` is removed from Azure's refs.
+- The source branch is read only in a pull (merge) request build; a push has none, so a rule with a `sourceBranch` does not match it. On Bitbucket `BITBUCKET_BRANCH` is the source branch only when `BITBUCKET_PR_DESTINATION_BRANCH` is set.
 - A tag build has no base branch, and nothing is derived: a GitHub `push` of a tag (`GITHUB_REF_TYPE=tag`), a GitLab or Bitbucket tag pipeline (no `CI_COMMIT_BRANCH` or `BITBUCKET_BRANCH`), an Azure `refs/tags/` ref, a Jenkins build with `TAG_NAME`. So does a GitHub event other than a pull request or `push` (e.g. `schedule`), and `auto` outside a known CI.
-- `-Dpinkypromise.baseBranch` and `-Dpinkypromise.milestone` set explicitly win over the CI's values, and work without `ci` on any CI.
+- `-Dpinkypromise.baseBranch`, `-Dpinkypromise.sourceBranch` and `-Dpinkypromise.milestone` set explicitly win over the CI's values, and work without `ci` on any CI.
 - `baselineVersion`, `baseline`, `allowedLevel` and `targetVersion` set explicitly win over what the rules derive, e.g. `-Dpinkypromise.allowedLevel=major` for a breaking change without a milestone.
 - A project version that is a release, e.g. `1.3.0` with `-Drevision=1.3.0`, keeps the baseline below it, so a re-run of the `1.3.0` release compares with the release before it, not with `1.3.0` itself. A SNAPSHOT such as `0.0.0-SNAPSHOT` limits nothing: the baseline is the highest release in the range. See [Baseline range](configuration.md#baseline-range).
 - Before the first release of a line the range has no release, and the check is skipped. When nothing is derived, `check` runs as without the rules.
@@ -99,6 +100,11 @@ Other branch names, such as `develop` and `support/X.x`, need their own rules in
                 <skip>true</skip>                  <!-- pushes to Dependabot's branches: no check -->
             </branchRule>
             <branchRule>
+                <branch>*</branch>
+                <sourceBranch>dependabot/*</sourceBranch>
+                <skip>true</skip>                  <!-- Dependabot's pull requests: no check -->
+            </branchRule>
+            <branchRule>
                 <branch>support/{X}.x</branch>
                 <baseline>[{X},{X+1})</baseline>   <!-- the latest release of the major version -->
                 <allowedLevel>patch</allowedLevel>
@@ -120,7 +126,7 @@ Other branch names, such as `develop` and `support/X.x`, need their own rules in
 </plugin>
 ```
 
-On `support/1.x` a change with the milestone `1.4.0` may be minor, any other stays patch; on `develop` the milestone `2.0.0` allows major (`majorMilestone` is a shorthand for a `milestones` entry with `major`). Every matching entry applies, so the highest level wins whatever their order; a milestone never lowers a rule's level, and it is read only when an entry could raise it. A base branch that no rule matches, here `main` or a feature branch, derives nothing; add a `*` rule last to cover them. See [Branch rules](configuration.md#branch-rules) for the syntax.
+Pull requests from a `dependabot/*` branch into any branch are skipped by the second rule: a rule with a `sourceBranch` matches only pull requests whose source branch matches too. On `support/1.x` a change with the milestone `1.4.0` may be minor, any other stays patch; on `develop` the milestone `2.0.0` allows major (`majorMilestone` is a shorthand for a `milestones` entry with `major`). Every matching entry applies, so the highest level wins whatever their order; a milestone never lowers a rule's level, and it is read only when an entry could raise it. A base branch that no rule matches, here `main` or a feature branch, derives nothing; add a `*` rule last to cover them. See [Branch rules](configuration.md#branch-rules) for the syntax.
 
 ## Release
 
