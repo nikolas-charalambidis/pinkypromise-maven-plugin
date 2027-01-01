@@ -12,8 +12,8 @@ import java.util.regex.Pattern;
 import org.apache.maven.artifact.versioning.ComparableVersion;
 
 /**
- * Version arithmetic: comparing minimum Java and Maven versions, the SemVer level a version bump allows, and telling
- * pre-releases from releases.
+ * Version arithmetic: ordering versions as Maven does, comparing minimum Java versions, the SemVer level a version bump
+ * allows, and telling pre-releases from releases.
  */
 public final class Versions {
 
@@ -27,13 +27,20 @@ public final class Versions {
     }
 
     /**
-     * Compares two versions numerically, segment by segment. Qualifiers ({@code -SNAPSHOT}, {@code -rc1}) are ignored.
+     * Compares two versions with Maven's own ordering ({@link ComparableVersion}), the ordering the baseline selection
+     * uses: {@code 1.0} equals {@code 1.0.0} and {@code 1.0.Final}, {@code 1.0.1.CR1} and {@code 1.0.1-SNAPSHOT} are
+     * lower than {@code 1.0.1}, and {@code 1.0.1.sp1} is higher.
      *
      * @param a the first version
      * @param b the second version
      * @return negative, zero or positive as a is lower than, equal to, or higher than b
      */
     public static int compare(String a, String b) {
+        return new ComparableVersion(a.strip()).compareTo(new ComparableVersion(b.strip()));
+    }
+
+    /** Compares two versions numerically, segment by segment, ignoring qualifiers ({@code -SNAPSHOT}, {@code -rc1}). */
+    private static int compareNumbers(String a, String b) {
         List<Integer> x = numbers(a);
         List<Integer> y = numbers(b);
         for (int i = 0; i < Math.max(x.size(), y.size()); i++) {
@@ -144,14 +151,15 @@ public final class Versions {
     }
 
     /**
-     * Compares two Java versions like {@link #compare(String, String)}, where a legacy {@code 1.8} counts as 8.
+     * Compares two Java versions numerically, segment by segment, ignoring qualifiers, where a legacy {@code 1.8}
+     * counts as 8.
      *
      * @param a the first Java version
      * @param b the second Java version
      * @return negative, zero or positive as a is lower than, equal to, or higher than b
      */
     public static int compareJava(String a, String b) {
-        return compare(modernJava(a), modernJava(b));
+        return compareNumbers(modernJava(a), modernJava(b));
     }
 
     private static String modernJava(String version) {

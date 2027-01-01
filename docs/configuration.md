@@ -109,7 +109,7 @@ mvn verify -Dpinkypromise.baselineVersion='[1.1,1.2)' -Dpinkypromise.allowedLeve
 - The versions come from the repository metadata (`maven-metadata.xml`); the highest release in the range is the baseline.
 - Pre-releases are left out. Maven's own version ordering tells them apart: a version is a pre-release when Maven sorts it below its numeric part. So `1.2.3-SNAPSHOT`, `1.2.3-rc-1`, `1.2.3-beta`, `1.2.3.CR1`, `1.2.3.Beta2` and `1.2.3.M1` are pre-releases, while `1.2.3.Final`, `1.2.3-ga` and `1.2.3.sp1` are releases. A version that does not start with a number is a release.
 - For a scheme Maven reads differently, e.g. `1.2.3-internal`, which Maven sorts above `1.2.3`, set `preReleasePattern`: a regular expression that matches the whole version, e.g. `-Dpinkypromise.preReleasePattern='.*-(SNAPSHOT|internal)'`. When set, it alone decides, so include every qualifier to leave out.
-- When the allowed level comes from the target version (no `allowedLevel`), only releases lower than the target count. If the range has releases but none is lower, the check fails, as the target is probably wrong.
+- When the allowed level comes from the target version (no `allowedLevel`), only releases lower than the target count, in Maven's version ordering (`1.2.3.CR1` is lower than `1.2.3`, `1.2.3.sp1` higher); `since` of a [behavior change](#behavior-changes) and `until` of an [ignore](#ignores) use the same ordering. If the range has releases but none is lower, the check fails, as the target is probably wrong.
 - A range without a release, e.g. before the first release of a line, skips the check.
 - Maven caches remote metadata (daily by default). Run CI with `-U`, so a release published since is seen.
 
